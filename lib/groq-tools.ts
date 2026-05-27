@@ -59,6 +59,7 @@ export interface GmailSearchResultsAction {
   query: string
   messages: { id: string; subject: string; from: string; date: string; snippet?: string }[]
   total: number
+  mode?: 'search' | 'list' | 'delete'
 }
 
 export interface SlackSearchResultsAction {
@@ -183,73 +184,212 @@ function extractResultCount(message: string): number | null {
   return null
 }
 
+function parseDateToISO(dateStr: string, defaultYear?: number): string | null {
+  const clean = dateStr.trim().toLowerCase().replace(/,/g, '').replace(/\b(\d+)(st|nd|rd|th)\b/g, '$1')
+  
+  // Try YYYY-MM-DD
+  const isoMatch = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (isoMatch) return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`
+
+  const months = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+  const shortMonths = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+  
+  const getMonthIndex = (name: string): number => {
+    let idx = months.indexOf(name)
+    if (idx === -1) idx = shortMonths.indexOf(name)
+    return idx
+  }
+
+  // Format: "DD Month YYYY" (e.g., "20 May 2026")
+  const ddMonthYyyy = clean.match(/^(\d{1,2})\s+([a-z]+)\s+(\d{4})$/)
+  if (ddMonthYyyy) {
+    const day = ddMonthYyyy[1].padStart(2, '0')
+    const mIdx = getMonthIndex(ddMonthYyyy[2])
+    if (mIdx !== -1) {
+      return `${ddMonthYyyy[3]}-${String(mIdx + 1).padStart(2, '0')}-${day}`
+    }
+  }
+
+  // Format: "Month DD YYYY" (e.g., "May 20 2026")
+  const monthDdYyyy = clean.match(/^([a-z]+)\s+(\d{1,2})\s+(\d{4})$/)
+  if (monthDdYyyy) {
+    const day = monthDdYyyy[2].padStart(2, '0')
+    const mIdx = getMonthIndex(monthDdYyyy[1])
+    if (mIdx !== -1) {
+      return `${monthDdYyyy[3]}-${String(mIdx + 1).padStart(2, '0')}-${day}`
+    }
+  }
+
+  // Format: "DD Month" (e.g., "20 May")
+  const ddMonth = clean.match(/^(\d{1,2})\s+([a-z]+)$/)
+  if (ddMonth) {
+    const day = ddMonth[1].padStart(2, '0')
+    const mIdx = getMonthIndex(ddMonth[2])
+    if (mIdx !== -1) {
+      const year = defaultYear ?? new Date().getFullYear()
+      return `${year}-${String(mIdx + 1).padStart(2, '0')}-${day}`
+    }
+  }
+
+  // Format: "Month DD" (e.g., "May 20")
+  const monthDd = clean.match(/^([a-z]+)\s+(\d{1,2})$/)
+  if (monthDd) {
+    const day = monthDd[2].padStart(2, '0')
+    const mIdx = getMonthIndex(monthDd[1])
+    if (mIdx !== -1) {
+      const year = defaultYear ?? new Date().getFullYear()
+      return `${year}-${String(mIdx + 1).padStart(2, '0')}-${day}`
+    }
+  }
+
+  // Fallback to JS Date parser
+  const parsed = Date.parse(dateStr)
+  if (!isNaN(parsed)) {
+    const d = new Date(parsed)
+    return d.toISOString().split('T')[0]
+  }
+
+  return null
+}
+
 function buildGmailSearchQuery(message: string): string {
   const m = message.toLowerCase()
   const parts: string[] = []
+  const now = new Date()
+  const formatDate = (d: Date) => d.toISOString().split('T')[0]
+  const todayStr = formatDate(now)
+  const yesterdayStr = formatDate(new Date(now.getTime() - 86400000))
+  const twoDaysAgoStr = formatDate(new Date(now.getTime() - 2 * 86400000))
 
-  // ── Time range ──────────────────────────────────────────────────────────────
-  if (/\blast\s+week\b|past\s+week|this\s+week/.test(m)) parts.push('newer_than:7d')
-  else if (/\blast\s+month\b|past\s+month|this\s+month/.test(m)) parts.push('newer_than:30d')
-  else if (/last\s+(\d+)\s+hours?|past\s+(\d+)\s+hours?/.test(m)) {
-    const n = m.match(/(?:last|past)\s+(\d+)\s+hours?/)?.[1] ?? '1'
-    parts.push(`newer_than:${n}h`)
+  // ── Specific Date / Date Ranges ─────────────────────────────────────────────
+  // 1. "between <date> and <date>" OR "from <date> to <date>"
+  const rangeMatch = m.match(/\b(?:between|from)\s+([a-zA-Z0-9\s,-]+?)\s+(?:and|to)\s+([a-zA-Z0-9\s,-]+?)(?:\s+emails?|\s+mails?|\s+inbox|\s+subject|\s+from|\s+to|$)/i)
+  if (rangeMatch) {
+    const isoStart = parseDateToISO(rangeMatch[1])
+    const isoEnd = parseDateToISO(rangeMatch[2])
+    if (isoStart && isoEnd) {
+      parts.push(`after:${isoStart} before:${isoEnd}`)
+    }
+  } else {
+    // 2. "after <date>" OR "newer than <date>" OR "from <date>"
+    const afterMatch = m.match(/\b(?:after|newer\s+than|from)\s+([a-zA-Z0-9\s,-]+?)(?:\s+emails?|\s+mails?|\s+inbox|\s+subject|\s+from|\s+to|$)/i)
+    if (afterMatch) {
+      const iso = parseDateToISO(afterMatch[1])
+      if (iso) parts.push(`after:${iso}`)
+    }
+
+    // 3. "before <date>" OR "older than <date>" OR "to <date>"
+    const beforeMatch = m.match(/\b(?:before|older\s+than|to)\s+([a-zA-Z0-9\s,-]+?)(?:\s+emails?|\s+mails?|\s+inbox|\s+subject|\s+from|\s+to|$)/i)
+    if (beforeMatch) {
+      const iso = parseDateToISO(beforeMatch[1])
+      if (iso) parts.push(`before:${iso}`)
+    }
   }
-  else if (/\blast\s+hour\b|past\s+hour\b/.test(m)) parts.push('newer_than:1h')
-  else if (/last\s+(\d+)\s+days?/.test(m)) {
-    const n = m.match(/last\s+(\d+)\s+days?/)?.[1] ?? '7'
-    parts.push(`newer_than:${n}d`)
+
+  // ── Time range / relative terms ─────────────────────────────────────────────
+  if (/\btoday\b/.test(m)) {
+    parts.push(`after:${yesterdayStr}`)
+  } else if (/\byesterday\b/.test(m)) {
+    parts.push(`after:${twoDaysAgoStr} before:${todayStr}`)
+  } else if (/\bthis\s+week\b/.test(m)) {
+    parts.push('newer_than:7d')
+  } else if (/\blast\s+week\b/.test(m)) {
+    parts.push('newer_than:14d older_than:7d')
+  } else if (/\bthis\s+month\b/.test(m)) {
+    parts.push('newer_than:30d')
+  } else if (/\blast\s+month\b/.test(m)) {
+    parts.push('newer_than:60d older_than:30d')
+  } else if (/\bthis\s+year\b/.test(m)) {
+    parts.push(`after:${now.getFullYear()}-01-01`)
+  } else if (/\bolder\b/.test(m)) {
+    parts.push('older_than:30d')
+  } else if (/\bnewer\b|\brecent\b/.test(m)) {
+    parts.push('newer_than:7d')
+  } else if (/\blast\s+7\s+days\b/.test(m)) {
+    parts.push('newer_than:7d')
+  } else if (/\blast\s+30\s+days\b/.test(m)) {
+    parts.push('newer_than:30d')
+  } else if (/\blast\s+(?:1\s+)?year\b/.test(m)) {
+    parts.push('newer_than:365d')
+  } else if (/\bbefore\s+today\b/.test(m)) {
+    parts.push(`before:${todayStr}`)
+  } else if (/\bafter\s+today\b/.test(m)) {
+    parts.push(`after:${todayStr}`)
+  } else if (/\bmorning\b/.test(m)) {
+    parts.push(`after:${yesterdayStr}`)
+  } else if (/\bevening\b/.test(m)) {
+    parts.push(`after:${yesterdayStr}`)
   }
-  else if (/\byesterday'?s?\b/.test(m)) parts.push('newer_than:2d older_than:1d')
-  else if (/\btoday'?s?\b/.test(m)) parts.push('newer_than:1d')
-  else if (/\blast\s+year\b/.test(m)) parts.push('newer_than:365d')
-  else if (/\blast\s+(\d+)\s+weeks?/.test(m)) {
-    const n = parseInt(m.match(/last\s+(\d+)\s+weeks?/)?.[1] ?? '1')
-    parts.push(`newer_than:${n * 7}d`)
+
+  // ── Specific day / month / year matching ─────────────────────────────────────
+  // e.g. "specific year" -> "in 2025" or similar
+  const specificYearMatch = m.match(/\bin\s+(\d{4})\b/) ?? m.match(/\byear\s+(\d{4})\b/)
+  if (specificYearMatch) {
+    const yr = parseInt(specificYearMatch[1])
+    parts.push(`after:${yr - 1}-12-31 before:${yr + 1}-01-01`)
   }
 
-  // ── From / to ───────────────────────────────────────────────────────────────
-  const fromEmailMatch = message.match(/from\s+([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i)
-  const fromNameMatch = message.match(/(?:from|sent\s+by)\s+(?!gmail|inbox|last|this|the)([a-zA-Z][a-zA-Z\s]{1,25}?)(?:\s+(?:about|with|containing|last|this|in|and|from|to|\d)|$)/i)
-  if (fromEmailMatch) parts.push(`from:${fromEmailMatch[1]}`)
-  else if (fromNameMatch) parts.push(`from:${fromNameMatch[1].trim()}`)
+  // e.g. "specific month" -> "in May" or similar
+  const monthNames = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+  const monthRegex = new RegExp(`\\b(?:in|during|for)\\s+(${monthNames.join('|')})\\b`, 'i')
+  const specificMonthMatch = m.match(monthRegex)
+  if (specificMonthMatch) {
+    const monthIndex = monthNames.indexOf(specificMonthMatch[1].toLowerCase()) % 12
+    const currentYear = now.getFullYear()
+    const monthStart = `${currentYear}-${String(monthIndex + 1).padStart(2, '0')}-01`
+    const monthEnd = `${currentYear}-${String((monthIndex + 1) % 12 + 1).padStart(2, '0')}-01`
+    parts.push(`after:${monthStart} before:${monthEnd}`)
+  }
 
-  const toMatch = message.match(/\bto\s+([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i)
-  if (toMatch) parts.push(`to:${toMatch[1]}`)
+  // standard "last N hours/days/weeks/months" matching
+  const hoursMatch = m.match(/last\s+(\d+)\s+hours?/i) ?? m.match(/past\s+(\d+)\s+hours?/i)
+  if (hoursMatch) {
+    parts.push(`newer_than:${hoursMatch[1]}h`)
+  }
+  const daysMatch = m.match(/last\s+(\d+)\s+days?/i) ?? m.match(/past\s+(\d+)\s+days?/i)
+  if (daysMatch && !/\b(7|30)\b/.test(daysMatch[1])) {
+    parts.push(`newer_than:${daysMatch[1]}d`)
+  }
+  const weeksMatch = m.match(/last\s+(\d+)\s+weeks?/i) ?? m.match(/past\s+(\d+)\s+weeks?/i)
+  if (weeksMatch) {
+    parts.push(`newer_than:${parseInt(weeksMatch[1]) * 7}d`)
+  }
 
-  // ── Subject / keyword ───────────────────────────────────────────────────────
-  const subjectMatch = message.match(/(?:subject:|about|regarding)\s+["']?([a-zA-Z0-9\s]{2,40}?)["']?(?:\s+(?:from|in|and|last|this)|$)/i)
-  if (subjectMatch) parts.push(`subject:${subjectMatch[1].trim()}`)
-
-  const containsMatch = message.match(/(?:containing|with\s+word|keyword|mentioning|related\s+to)\s+["']([^'"]+)["']/i)
-  if (containsMatch) parts.push(containsMatch[1].trim())
+  // ── Size Scoping ────────────────────────────────────────────────────────────
+  if (/\blarge\b|\bover\s+\d+\s*mb|larger/i.test(m)) parts.push('larger:1M')
+  if (/\bsmall\b|smaller/i.test(m)) parts.push('smaller:10K')
 
   // ── Labels / flags ──────────────────────────────────────────────────────────
-  if (/\bunread\b/.test(m)) parts.push('is:unread')
-  if (/\bstarred\b/.test(m)) parts.push('is:starred')
-  if (/\bimportant\b/.test(m)) parts.push('is:important')
+  if (/\bunread\b/i.test(m)) parts.push('is:unread')
+  if (/\bread\b/i.test(m) && !/\bunread\b/i.test(m)) parts.push('is:read')
+  if (/\bstarred\b/i.test(m)) parts.push('is:starred')
+  if (/\bimportant\b/i.test(m)) parts.push('is:important')
   if (/has\s+attachment|with\s+attachment/i.test(m)) parts.push('has:attachment')
-  if (/\bin\s+inbox\b/.test(m)) parts.push('in:inbox')
-  if (/\bin\s+sent\b/.test(m)) parts.push('in:sent')
-  if (/\bin\s+trash\b/.test(m)) parts.push('in:trash')
-  if (/\bin\s+drafts?\b/.test(m)) parts.push('in:drafts')
-  if (/\bspam\b/.test(m)) parts.push('in:spam')
-  if (/\bpdf\b/.test(m)) parts.push('filename:pdf')
-  if (/\blarge\b|\bover\s+\d+\s*mb/i.test(m)) parts.push('larger:1M')
+  if (/\bin\s+inbox\b/i.test(m) || /\binbox\b/i.test(m)) parts.push('in:inbox')
+  if (/\bin\s+sent\b/i.test(m) || /\bsent\b/i.test(m)) parts.push('in:sent')
+  if (/\bin\s+trash\b/i.test(m) || /\btrash\b/i.test(m)) parts.push('in:trash')
+  if (/\bin\s+drafts?\b/i.test(m) || /\bdrafts?\b/i.test(m)) parts.push('in:drafts')
+  if (/\bspam\b/i.test(m)) parts.push('in:spam')
+  if (/\bpdf\b/i.test(m)) parts.push('filename:pdf')
+  if (/\bimage\b/i.test(m)) parts.push('has:image')
 
   // ── Folder scoping ──────────────────────────────────────────────────────────
-  if (/\bpromotion(s|al)?\b/.test(m)) parts.push('category:promotions')
-  if (/\bsocial\b/.test(m)) parts.push('category:social')
-  if (/\bforum\b/.test(m)) parts.push('category:forums')
-  if (/\bupdate(s)?\b/.test(m) && !/need\s+update|status\s+update/i.test(m)) parts.push('category:updates')
+  if (/\bpromotion(s|al)?\b/i.test(m)) parts.push('category:promotions')
+  if (/\bsocial\b/i.test(m)) parts.push('category:social')
+  if (/\bforum\b/i.test(m)) parts.push('category:forums')
+  if (/\bupdate(s)?\b/i.test(m) && !/need\s+update|status\s+update/i.test(m)) parts.push('category:updates')
 
   // ── Fallback: extract bare keyword from "emails about/related to X" ─────────
   if (parts.length === 0) {
     const aboutMatch = message.match(/emails?\s+(?:about|related\s+to|with\s+word)\s+["']?([a-zA-Z0-9\s]{2,30}?)["']?(?:\s|$)/i)
     if (aboutMatch) parts.push(aboutMatch[1].trim())
     else {
-      // Last resort: extract anything after "for emails" or "for email"
-      const forMatch = message.match(/(?:search\s+(?:gmail\s+)?for\s+emails?\s+)(.*)/i)
-      if (forMatch) parts.push(forMatch[1].trim().slice(0, 50))
+      // Last resort: extract anything after "for emails" or "for email" or "delete"
+      const forMatch = message.match(/(?:search\s+(?:gmail\s+)?for\s+emails?\s+|delete\s+(?:all\s+)?(?:gmail\s+)?(?:emails?\s+|mails?\s+)?)(.*)/i)
+      if (forMatch) {
+        const keyword = forMatch[1].trim().replace(/(?:in\s+)?gmail|email|mail/i, '').trim()
+        if (keyword) parts.push(keyword)
+      }
     }
   }
 
@@ -939,7 +1079,22 @@ export async function runChat(
   }
 
   // ── Step 2a-gmail-search: intercept natural language Gmail search ─────────────
-  const GMAIL_SEARCH_RE = /search\s+(gmail|mail|emails?|for\s+emails?)|find\s+(emails?|mail)|look\s+for\s+(emails?|mail)|show\s+(me\s+)?(emails?|mail|messages?)\s*(from|with|about|containing|related|regarding|today|yesterday|last)?|get\s+(emails?|mail|messages?)\s*(from|today|yesterday|last)?|emails?\s+(about|regarding|related\s+to|from|today|yesterday)|mail\s+(about|regarding|related\s+to)|(?:today'?s?|yesterday'?s?)\s+(emails?|mail|messages?)|last\s+\d+\s+(emails?|mail|messages?)/i
+  // ── Permanently delete trash direct command ──
+  if (isGmailConnected() && /empty\s+trash|permanently\s+delete\s+trash/i.test(userMessage)) {
+    const { gmailListMessages, gmailBatchDelete } = await import('./gmail')
+    const list = await gmailListMessages('trash', 100)
+    const ids = (list.messages ?? []).map(m => String(m.id)).filter(Boolean)
+    if (ids.length === 0) {
+      return { reply: 'Your Trash bin is already empty.', tool_calls: [] }
+    }
+    await gmailBatchDelete(ids)
+    return {
+      reply: `Successfully emptied Trash! Permanently deleted **${ids.length} email(s)**.`,
+      tool_calls: [],
+    }
+  }
+
+  const GMAIL_SEARCH_RE = /list\s+|search\s+(gmail|mail|emails?|for\s+emails?)|find\s+(emails?|mail)|look\s+for\s+(emails?|mail)|show\s+(me\s+)?(emails?|mail|messages?)|get\s+(emails?|mail|messages?)|emails?\s+(about|regarding|related\s+to|from|today|yesterday)|mail\s+(about|regarding|related\s+to)|(?:today'?s?|yesterday'?s?)\s+(emails?|mail|messages?)|last\s+\d+\s+(emails?|mail|messages?)|delete\s+|bulk\s+delete\s+/i
   if (isGmailConnected() && GMAIL_SEARCH_RE.test(userMessage)) {
     const count = extractResultCount(userMessage) ?? 50   // fetch up to 50 for pagination
     const query = buildGmailSearchQuery(userMessage)
@@ -962,9 +1117,14 @@ export async function runChat(
       snippet: String(m.snippet ?? ''),
     }))
 
+    const isDeleteIntent = /delete|trash/i.test(userMessage)
+    const mode = isDeleteIntent ? 'delete' : 'search'
+
     const label = count !== 15 ? `last ${count}` : `${msgs.length}`
     return {
-      reply: `Found **${msgs.length} email(s)** matching \`${query}\`.`,
+      reply: isDeleteIntent
+        ? `Found **${msgs.length} email(s)** matching \`${query}\` to select for deletion.`
+        : `Found **${msgs.length} email(s)** matching \`${query}\`.`,
       tool_calls: [],
       action_type: 'gmail_search_results',
       action_data: {
@@ -972,6 +1132,7 @@ export async function runChat(
         query,
         messages: structured,
         total: msgs.length,
+        mode,
       } as GmailSearchResultsAction,
     }
   }
@@ -2037,7 +2198,8 @@ export async function runChat(
   const gmailIntent = isGmailConnected() ? detectGmailSendIntent(userMessage) : { isIntent: false, to: null, bodyText: '' }
   if (gmailIntent.isIntent && gmailIntent.to) {
     const contentToFormat = gmailIntent.bodyText.trim() || userMessage
-    const gmailDraft = await formatGmailDraft(contentToFormat, gmailIntent.to, model)
+    const toRecipient = Array.isArray(gmailIntent.to) ? gmailIntent.to.join(', ') : gmailIntent.to
+    const gmailDraft = await formatGmailDraft(contentToFormat, toRecipient, model)
     const draftId = `draft_${uuidv4().slice(0, 8)}`
     saveDraft(draftId, gmailDraft)
     return {

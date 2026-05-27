@@ -4,7 +4,7 @@
  */
 import { WebClient } from '@slack/web-api'
 
-const TOKEN = '00000000000000000000000000000000000000000'
+const TOKEN = '00000000000000000000000000000000000000'
 const client = new WebClient(TOKEN)
 
 test('check token scopes', async () => {

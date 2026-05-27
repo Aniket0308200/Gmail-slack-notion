@@ -98,7 +98,8 @@ test('INTEGRATION: full pipeline → detect → format → show draft (no actual
 
   // Step 2: format with tone
   const contentToFormat = intent.bodyText?.trim() || userMessage
-  const draft = await formatGmailDraft(contentToFormat, intent.to!)
+  const toRecipient = Array.isArray(intent.to) ? intent.to.join(', ') : intent.to!
+  const draft = await formatGmailDraft(contentToFormat, toRecipient)
   console.log(`\n  Step 2 — Formatted draft:`)
   console.log(`           Tone:    ${draft.tone}`)
   console.log(`           Subject: "${draft.subject}"`)

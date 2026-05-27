@@ -406,6 +406,16 @@ export async function gmailBatchTrash(message_ids: string[]) {
   return { trashed, failed: results.length - trashed, total: results.length, status: 'batch_trashed' }
 }
 
+export async function gmailBatchDelete(message_ids: string[]) {
+  const auth = getAuthenticatedClient()
+  const gmail = google.gmail({ version: 'v1', auth })
+  const results = await Promise.allSettled(
+    message_ids.map(id => gmail.users.messages.delete({ userId: 'me', id }))
+  )
+  const deleted = results.filter(r => r.status === 'fulfilled').length
+  return { deleted, failed: results.length - deleted, total: results.length, status: 'batch_deleted' }
+}
+
 export async function gmailBatchMarkRead(folder = 'inbox', max = 20) {
   const listRes = await gmailListMessages(folder, max)
   const ids = (listRes.messages ?? []).map((m: { id: unknown }) => String(m.id)).filter(Boolean)
