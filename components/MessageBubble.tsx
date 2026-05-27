@@ -423,6 +423,7 @@ export default function MessageBubble({ message, onEditPage, onEditMessage }: Me
             query={(message.action_data as GmailSearchResultsActionData).query}
             messages={(message.action_data as GmailSearchResultsActionData).messages}
             total={(message.action_data as GmailSearchResultsActionData).total}
+            mode={(message.action_data as any).mode}
           />
         )}
 

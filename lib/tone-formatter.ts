@@ -53,8 +53,15 @@ function detectTone(message: string): Tone {
 export function cleanAndFormatTextLocal(text: string): string {
   if (!text) return ''
 
+  // Extract and preserve email addresses using placeholders to protect them from spacing/spell checks
+  const emails: string[] = []
+  let cleaned = text.replace(/\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g, (match) => {
+    emails.push(match)
+    return `__EMAIL_PLACEHOLDER_${emails.length - 1}__`
+  })
+
   // 1. Collapse multiple spaces and trim
-  let cleaned = text.trim()
+  cleaned = cleaned.trim()
     .replace(/[ \t]+/g, ' ')
     .replace(/\r\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
@@ -117,7 +124,7 @@ export function cleanAndFormatTextLocal(text: string): string {
     [/\bthx\b/gi, 'thanks'],
     [/\bthnks\b/gi, 'thanks'],
     [/\bthanku\b/gi, 'thanks'],
-    
+
     // Spelling typos (general)
     [/\bbecuase\b/gi, 'because'],
     [/\bbecouse\b/gi, 'because'],
@@ -181,6 +188,7 @@ export function cleanAndFormatTextLocal(text: string): string {
     [/\bcober\b/gi, 'cover'],
     [/\bveri\b/gi, 'very'],
     [/\bpleaes\b/gi, 'please'],
+    [/\bseek\b/gi, 'sick'],
 
     // App & service specific corrections
     [/\bworkpace\b/gi, 'workspace'],
@@ -241,7 +249,7 @@ export function cleanAndFormatTextLocal(text: string): string {
   for (const day of days) {
     cleaned = cleaned.replace(new RegExp(`\\b${day}\\b`, 'gi'), day.charAt(0).toUpperCase() + day.slice(1))
   }
-  
+
   // Months capitalization
   const months = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
   for (const month of months) {
@@ -284,7 +292,11 @@ export function cleanAndFormatTextLocal(text: string): string {
     return processedSentences.filter(Boolean).join(' ')
   })
 
-  return processedParagraphs.join('\n')
+  let result = processedParagraphs.join('\n')
+  for (let i = 0; i < emails.length; i++) {
+    result = result.replace(`__EMAIL_PLACEHOLDER_${i}__`, emails[i])
+  }
+  return result
 }
 
 // ── Groq formatter ────────────────────────────────────────────────────────────
@@ -320,10 +332,10 @@ export async function formatGmailDraft(
 
   const toneGuide: Record<Tone, string> = {
     professional: 'Brief and direct. One greeting line, 2–3 short sentences for the message, one sign-off line. No filler.',
-    formal:       'Formal but concise. "Dear Sir/Madam", 2–3 precise sentences, "Yours sincerely" sign-off. No padding.',
-    casual:       'Short and warm. One friendly line, 1–2 sentences max, casual sign-off.',
-    friendly:     'Upbeat but brief. Warm one-liner greeting, 2 sentences, friendly sign-off.',
-    urgent:       'Ultra-concise. [URGENT] in subject, 1–2 action sentences only, sign-off.',
+    formal: 'Formal but concise. "Dear Sir/Madam", 2–3 precise sentences, "Yours sincerely" sign-off. No padding.',
+    casual: 'Short and warm. One friendly line, 1–2 sentences max, casual sign-off.',
+    friendly: 'Upbeat but brief. Warm one-liner greeting, 2 sentences, friendly sign-off.',
+    urgent: 'Ultra-concise. [URGENT] in subject, 1–2 action sentences only, sign-off.',
   }
 
   const instructionBlock = instructions
@@ -369,7 +381,7 @@ Return ONLY valid JSON:
       const jsonStr = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()
       const parsed = JSON.parse(jsonStr) as { subject?: string; body?: string }
       subject = parsed.subject?.trim() ?? ''
-      body    = parsed.body?.trim()    ?? ''
+      body = parsed.body?.trim() ?? ''
     } catch { /* fall through */ }
 
     // ── Attempt 2: regex extraction (handles malformed JSON) ────────────────────
@@ -399,16 +411,16 @@ Return ONLY valid JSON:
   if (!subject || subject === 'No Subject') {
     // Auto-generate subject from content keywords
     const msgLower = coreMessage.toLowerCase()
-    if (/project|progress|status|update/.test(msgLower))    subject = 'Project Status Update'
+    if (/project|progress|status|update/.test(msgLower)) subject = 'Project Status Update'
     else if (/meeting|schedule|tomorrow|agenda/.test(msgLower)) subject = 'Meeting Request'
-    else if (/leave|vacation|day off|absent/.test(msgLower))    subject = 'Leave Request'
-    else if (/payment|pending|invoice|amount/.test(msgLower))   subject = 'Payment Follow-Up'
-    else if (/feedback|review|opinion/.test(msgLower))          subject = 'Request for Feedback'
+    else if (/leave|vacation|day off|absent/.test(msgLower)) subject = 'Leave Request'
+    else if (/payment|pending|invoice|amount/.test(msgLower)) subject = 'Payment Follow-Up'
+    else if (/feedback|review|opinion/.test(msgLower)) subject = 'Request for Feedback'
     else if (/urgent|asap|immediately|critical/.test(msgLower)) subject = 'Urgent: Action Required'
-    else if (/sorry|apolog|inconvenience/.test(msgLower))       subject = 'Apologies and Resolution'
-    else if (/proposal|business|offer/.test(msgLower))          subject = 'Business Proposal'
-    else if (/follow.?up|checking in/.test(msgLower))           subject = 'Following Up'
-    else if (/deadline|due|overdue/.test(msgLower))             subject = 'Deadline Reminder'
+    else if (/sorry|apolog|inconvenience/.test(msgLower)) subject = 'Apologies and Resolution'
+    else if (/proposal|business|offer/.test(msgLower)) subject = 'Business Proposal'
+    else if (/follow.?up|checking in/.test(msgLower)) subject = 'Following Up'
+    else if (/deadline|due|overdue/.test(msgLower)) subject = 'Deadline Reminder'
     else {
       // Use first meaningful words of coreMessage as subject
       const words = coreMessage.split(/\s+/).filter(w => w.length > 3).slice(0, 5)
@@ -421,8 +433,8 @@ Return ONLY valid JSON:
   // Ensure body has proper email structure — never expose raw input as-is
   if (!body || body.length < 10 || body.trim() === coreMessage.trim()) {
     const greeting = tone === 'formal' ? 'Dear Sir/Madam,' : 'Hello,'
-    const signoff  = tone === 'formal' ? '\n\nYours sincerely,\nVivek' : '\n\nBest regards,\nVivek'
-    
+    const signoff = tone === 'formal' ? '\n\nYours sincerely,\nVivek' : '\n\nBest regards,\nVivek'
+
     // Provide a slightly more detailed, professional template for the fallback
     let messageBody = coreMessage
     if (coreMessage.length < 35) {
@@ -446,10 +458,10 @@ export async function formatSlackDraft(
 
   const toneGuide: Record<Tone, string> = {
     professional: 'Clear structured message. Use *bold* for key points. Bullet points with dashes. No emoji unless relevant.',
-    formal:       'Formal tone. No emoji. Use complete sentences and proper punctuation.',
-    casual:       'Conversational. Short sentences. Can use emoji sparingly.',
-    friendly:     'Warm and positive. Use relevant emoji. Bullet points for clarity.',
-    urgent:       '🚨 Start with urgent marker. Bold the action required. Very concise.',
+    formal: 'Formal tone. No emoji. Use complete sentences and proper punctuation.',
+    casual: 'Conversational. Short sentences. Can use emoji sparingly.',
+    friendly: 'Warm and positive. Use relevant emoji. Bullet points for clarity.',
+    urgent: '🚨 Start with urgent marker. Bold the action required. Very concise.',
   }
 
   const prompt = `You are a Slack message formatter. Format this user message for Slack.
@@ -545,7 +557,7 @@ function detectTargetSection(instruction: string): string | null {
 function replaceSection(fullContent: string, startLine: number, endLine: number, newSection: string): string {
   const lines = fullContent.split('\n')
   const before = lines.slice(0, startLine).join('\n')
-  const after  = lines.slice(endLine).join('\n')
+  const after = lines.slice(endLine).join('\n')
   return [before, newSection, after].filter(Boolean).join('\n\n')
 }
 

@@ -56,10 +56,10 @@ export async function POST(req: NextRequest) {
       const res = await gmailSendEmail(draft.to, draft.subject, emailBody)
       result = {
         message_id: res.message_id,
-        status:     'sent',
-        to:         draft.to,
-        subject:    draft.subject,
-        link:       `https://mail.google.com/mail/u/0/#sent/${res.message_id}`,
+        status: 'sent',
+        to: draft.to,
+        subject: draft.subject,
+        link: `https://mail.google.com/mail/u/0/#sent/${res.message_id}`,
         link_label: `View sent email`,
       }
     }
@@ -89,8 +89,8 @@ export async function POST(req: NextRequest) {
 
       // Build per-recipient delivery report
       const delivered: string[] = []
-      const failed:    string[] = []
-      const links:     string[] = []
+      const failed: string[] = []
+      const links: string[] = []
 
       sendResults.forEach((res, i) => {
         const r = recipients[i]
@@ -106,23 +106,23 @@ export async function POST(req: NextRequest) {
       })
 
       result = {
-        status:    delivered.length > 0 ? 'sent' : 'failed',
+        status: delivered.length > 0 ? 'sent' : 'failed',
         delivered,
         failed,
-        total:     recipients.length,
+        total: recipients.length,
         // For the card link — first successful recipient
-        link:      links[0] ?? '',
+        link: links[0] ?? '',
         link_label: delivered.length === 1
           ? `View in ${delivered[0]}`
           : delivered.length > 1
-          ? `Sent to ${delivered.length} recipient(s)`
-          : 'Send failed',
+            ? `Sent to ${delivered.length} recipient(s)`
+            : 'Send failed',
         // Surface delivery detail
         message: delivered.length === recipients.length
           ? `✅ Sent to ${delivered.join(', ')}`
           : delivered.length > 0
-          ? `✅ Sent to: ${delivered.join(', ')}${failed.length > 0 ? `\n❌ Failed: ${failed.join(', ')}` : ''}`
-          : `❌ Failed to send to all recipients.`,
+            ? `✅ Sent to: ${delivered.join(', ')}${failed.length > 0 ? `\n❌ Failed: ${failed.join(', ')}` : ''}`
+            : `❌ Failed to send to all recipients.`,
       }
     }
 
@@ -130,8 +130,8 @@ export async function POST(req: NextRequest) {
       const content = edited_content ?? draft.new_content
       const res = await notionUpdatePageContent(draft.page_id, content)
       result = {
-        page_id:    draft.page_id,
-        status:     res.status,
+        page_id: draft.page_id,
+        status: res.status,
         link_label: `View "${draft.page_title}"`,
         // Notion URL pattern — direct link using page_id (no dashes)
         link: `https://www.notion.so/${draft.page_id.replace(/-/g, '')}`,

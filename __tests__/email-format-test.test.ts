@@ -18,13 +18,18 @@ test('UNIT: detectGmailSendIntent handles all common mail-send formats', () => {
     { msg: 'write mail to vivekmahawar.iet@gmail.com need leave for 2 days',   wantTo: 'vivekmahawar.iet@gmail.com', wantBody: 'need leave for 2 days' },
     { msg: 'email vivekmahawar.iet@gmail.com quick update on tasks',           wantTo: 'vivekmahawar.iet@gmail.com', wantBody: 'quick update on tasks' },
     { msg: 'send mail to vivekmahawar.iet@gmail.com payment pending',          wantTo: 'vivekmahawar.iet@gmail.com', wantBody: 'payment pending' },
+    { msg: "Send email to xyz123@gmail.com, abc343@gmail.com and test456@gmail.com about tomorrow's meeting.", wantTo: ['xyz123@gmail.com', 'abc343@gmail.com', 'test456@gmail.com'], wantBody: "about tomorrow's meeting" },
+    { msg: "Send a Gmail to user1@gmail.com, user2@gmail.com, user3@gmail.com subject Project Update.", wantTo: ['user1@gmail.com', 'user2@gmail.com', 'user3@gmail.com'], wantBody: "Project Update" },
+    { msg: "Email Rahul@gmail.com and testingteam@gmail.com that deployment has been completed successfully.", wantTo: ['Rahul@gmail.com', 'testingteam@gmail.com'], wantBody: "that deployment has been completed successfully" },
   ]
 
   console.log('\n  Intent detection results:')
   let pass = 0, fail = 0
   for (const c of cases) {
     const r = detectGmailSendIntent(c.msg)
-    const toOk   = r.to === c.wantTo
+    const toOk   = Array.isArray(r.to) && Array.isArray(c.wantTo)
+      ? r.to.length === c.wantTo.length && r.to.every((val, idx) => val === c.wantTo[idx])
+      : r.to === c.wantTo
     const bodyOk = (r.bodyText ?? '').toLowerCase().includes(c.wantBody.split(' ')[0].toLowerCase())
     const ok = r.isIntent && toOk
     if (ok) pass++; else fail++
@@ -33,7 +38,11 @@ test('UNIT: detectGmailSendIntent handles all common mail-send formats', () => {
     if (!r.isIntent) console.log(`     ⚠ NOT DETECTED AS EMAIL INTENT`)
     if (!toOk && r.isIntent) console.log(`     ⚠ Email not extracted correctly`)
     expect(r.isIntent).toBe(true)
-    expect(r.to).toBe(c.wantTo)
+    if (Array.isArray(c.wantTo)) {
+      expect(r.to).toEqual(c.wantTo);
+    } else {
+      expect(r.to).toBe(c.wantTo);
+    }
   }
   console.log(`\n  UNIT: ${pass}/${cases.length} passed`)
 })

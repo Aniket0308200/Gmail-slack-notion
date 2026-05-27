@@ -87,9 +87,9 @@ export interface SlackEditAction {
 }
 
 export interface SlackSummaryAction {
-  action_type:   'slack_summary'
-  summary:       import('./slack-summary').SummaryResult
-  query_label:   string
+  action_type: 'slack_summary'
+  summary: import('./slack-summary').SummaryResult
+  query_label: string
 }
 
 export type ActionData = NotionPageAction | DraftAction | NotionPagesListAction | GmailSearchResultsAction | SlackSearchResultsAction | SlackDeleteAction | SlackEditAction | SlackSummaryAction | null
@@ -103,7 +103,7 @@ export interface ChatResult {
 }
 
 export interface GmailSendIntent {
-  to: string | null
+  to: string | string[] | null
   isIntent: boolean
   bodyText: string
 }
@@ -112,12 +112,12 @@ export interface GmailSendIntent {
 
 const SERVICE_KEYWORDS: Record<string, string[]> = {
   gmail: ['email', 'gmail', 'inbox', 'mail', 'draft', 'unread', 'starred', 'compose', 'send email', 'attachment',
-          'reply', 'forward', 'archive', 'star email', 'mark as read', 'mark as unread', 'schedule email',
-          'find contact', 'translate email', 'summarize email', 'extract tasks from email'],
+    'reply', 'forward', 'archive', 'star email', 'mark as read', 'mark as unread', 'schedule email',
+    'find contact', 'translate email', 'summarize email', 'extract tasks from email'],
   slack: ['slack', 'channel', 'workspace', 'direct message', ' dm ', '#general', '#channel',
-          'post to slack', 'slack message', 'thread', 'pin message', 'unpin', 'schedule message',
-          'rename channel', 'add user to channel', 'forward message', 'resend', 'slack reminder',
-          'unread slack', 'translate slack', 'summarize slack', 'extract tasks from slack'],
+    'post to slack', 'slack message', 'thread', 'pin message', 'unpin', 'schedule message',
+    'rename channel', 'add user to channel', 'forward message', 'resend', 'slack reminder',
+    'unread slack', 'translate slack', 'summarize slack', 'extract tasks from slack'],
   notion: ['notion', 'page', 'database', 'note', 'document', 'wiki', 'create a page', 'notion page', 'write a page', 'open page', 'show page'],
 }
 
@@ -188,7 +188,7 @@ function buildGmailSearchQuery(message: string): string {
   const parts: string[] = []
 
   // ── Time range ──────────────────────────────────────────────────────────────
-  if (/\blast\s+week\b|past\s+week|this\s+week/.test(m))         parts.push('newer_than:7d')
+  if (/\blast\s+week\b|past\s+week|this\s+week/.test(m)) parts.push('newer_than:7d')
   else if (/\blast\s+month\b|past\s+month|this\s+month/.test(m)) parts.push('newer_than:30d')
   else if (/last\s+(\d+)\s+hours?|past\s+(\d+)\s+hours?/.test(m)) {
     const n = m.match(/(?:last|past)\s+(\d+)\s+hours?/)?.[1] ?? '1'
@@ -200,8 +200,8 @@ function buildGmailSearchQuery(message: string): string {
     parts.push(`newer_than:${n}d`)
   }
   else if (/\byesterday'?s?\b/.test(m)) parts.push('newer_than:2d older_than:1d')
-  else if (/\btoday'?s?\b/.test(m))     parts.push('newer_than:1d')
-  else if (/\blast\s+year\b/.test(m))   parts.push('newer_than:365d')
+  else if (/\btoday'?s?\b/.test(m)) parts.push('newer_than:1d')
+  else if (/\blast\s+year\b/.test(m)) parts.push('newer_than:365d')
   else if (/\blast\s+(\d+)\s+weeks?/.test(m)) {
     const n = parseInt(m.match(/last\s+(\d+)\s+weeks?/)?.[1] ?? '1')
     parts.push(`newer_than:${n * 7}d`)
@@ -209,7 +209,7 @@ function buildGmailSearchQuery(message: string): string {
 
   // ── From / to ───────────────────────────────────────────────────────────────
   const fromEmailMatch = message.match(/from\s+([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i)
-  const fromNameMatch  = message.match(/(?:from|sent\s+by)\s+(?!gmail|inbox|last|this|the)([a-zA-Z][a-zA-Z\s]{1,25}?)(?:\s+(?:about|with|containing|last|this|in|and|from|to|\d)|$)/i)
+  const fromNameMatch = message.match(/(?:from|sent\s+by)\s+(?!gmail|inbox|last|this|the)([a-zA-Z][a-zA-Z\s]{1,25}?)(?:\s+(?:about|with|containing|last|this|in|and|from|to|\d)|$)/i)
   if (fromEmailMatch) parts.push(`from:${fromEmailMatch[1]}`)
   else if (fromNameMatch) parts.push(`from:${fromNameMatch[1].trim()}`)
 
@@ -224,22 +224,22 @@ function buildGmailSearchQuery(message: string): string {
   if (containsMatch) parts.push(containsMatch[1].trim())
 
   // ── Labels / flags ──────────────────────────────────────────────────────────
-  if (/\bunread\b/.test(m))                   parts.push('is:unread')
-  if (/\bstarred\b/.test(m))                  parts.push('is:starred')
-  if (/\bimportant\b/.test(m))                parts.push('is:important')
+  if (/\bunread\b/.test(m)) parts.push('is:unread')
+  if (/\bstarred\b/.test(m)) parts.push('is:starred')
+  if (/\bimportant\b/.test(m)) parts.push('is:important')
   if (/has\s+attachment|with\s+attachment/i.test(m)) parts.push('has:attachment')
-  if (/\bin\s+inbox\b/.test(m))               parts.push('in:inbox')
-  if (/\bin\s+sent\b/.test(m))                parts.push('in:sent')
-  if (/\bin\s+trash\b/.test(m))               parts.push('in:trash')
-  if (/\bin\s+drafts?\b/.test(m))             parts.push('in:drafts')
-  if (/\bspam\b/.test(m))                     parts.push('in:spam')
-  if (/\bpdf\b/.test(m))                      parts.push('filename:pdf')
+  if (/\bin\s+inbox\b/.test(m)) parts.push('in:inbox')
+  if (/\bin\s+sent\b/.test(m)) parts.push('in:sent')
+  if (/\bin\s+trash\b/.test(m)) parts.push('in:trash')
+  if (/\bin\s+drafts?\b/.test(m)) parts.push('in:drafts')
+  if (/\bspam\b/.test(m)) parts.push('in:spam')
+  if (/\bpdf\b/.test(m)) parts.push('filename:pdf')
   if (/\blarge\b|\bover\s+\d+\s*mb/i.test(m)) parts.push('larger:1M')
 
   // ── Folder scoping ──────────────────────────────────────────────────────────
-  if (/\bpromotion(s|al)?\b/.test(m))    parts.push('category:promotions')
-  if (/\bsocial\b/.test(m))              parts.push('category:social')
-  if (/\bforum\b/.test(m))               parts.push('category:forums')
+  if (/\bpromotion(s|al)?\b/.test(m)) parts.push('category:promotions')
+  if (/\bsocial\b/.test(m)) parts.push('category:social')
+  if (/\bforum\b/.test(m)) parts.push('category:forums')
   if (/\bupdate(s)?\b/.test(m) && !/need\s+update|status\s+update/i.test(m)) parts.push('category:updates')
 
   // ── Fallback: extract bare keyword from "emails about/related to X" ─────────
@@ -276,7 +276,7 @@ function extractSlackResultCount(message: string): number | null {
 }
 
 function buildSlackSearchQuery(message: string): { query: string; count: number; oldestUnix?: number; latestUnix?: number } {
-  const m   = message.toLowerCase()
+  const m = message.toLowerCase()
   const now = new Date()
   const parts: string[] = []
   let oldestUnix: number | undefined
@@ -313,10 +313,10 @@ function buildSlackSearchQuery(message: string): { query: string; count: number;
   if (isoDateMatch) {
     parts.push(`on:${isoDateMatch[1]}`)
   } else if (namedDateMatch) {
-    const monthMap: Record<string, string> = { jan:'01',feb:'02',mar:'03',apr:'04',may:'05',jun:'06',jul:'07',aug:'08',sep:'09',oct:'10',nov:'11',dec:'12' }
-    const day   = namedDateMatch[1].padStart(2, '0')
-    const month = monthMap[namedDateMatch[2].toLowerCase().slice(0,3)] ?? '01'
-    const year  = namedDateMatch[3] ?? String(now.getFullYear())
+    const monthMap: Record<string, string> = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12' }
+    const day = namedDateMatch[1].padStart(2, '0')
+    const month = monthMap[namedDateMatch[2].toLowerCase().slice(0, 3)] ?? '01'
+    const year = namedDateMatch[3] ?? String(now.getFullYear())
     parts.push(`on:${year}-${month}-${day}`)
   }
 
@@ -392,7 +392,7 @@ function extractPageEditCommand(message: string): { pageTitle: string | null; in
     const m = message.match(p)
     if (m?.[1]) {
       return {
-        pageTitle:   m[1].trim(),
+        pageTitle: m[1].trim(),
         instruction: m[2]?.trim() || message,
       }
     }
@@ -404,24 +404,30 @@ const EMAIL_ADDRESS_PATTERN = '([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,})
 
 export function detectGmailSendIntent(message: string): GmailSendIntent {
   const trimmed = message.trim()
-  const composeCommand = /^(?:send|write|compose)\s+(?:(?:an?|the)\s+)*(?:email|mail)\b/i
-  const directAddressCommand = new RegExp(`^(?:email|mail)\\s+(?:to\\s+)?${EMAIL_ADDRESS_PATTERN}\\b`, 'i')
+  const composeCommand = /^(?:send|write|compose)\s+(?:(?:an?|the)\s+)*(?:email|mail|gmail)\b/i
+  const directAddressCommand = new RegExp(`^(?:email|mail|gmail)\\s+(?:to\\s+)?${EMAIL_ADDRESS_PATTERN}\\b`, 'i')
 
   const isIntent = composeCommand.test(trimmed) || directAddressCommand.test(trimmed)
   if (!isIntent) return { to: null, isIntent: false, bodyText: '' }
 
-  const recipientPatterns = [
-    new RegExp(`(?:\\bto|\\bemail|\\bmail)\\s+${EMAIL_ADDRESS_PATTERN}\\b`, 'i'),
-    new RegExp(`^(?:send|write|compose)\\s+(?:(?:an?|the)\\s+)*(?:email|mail)\\s+${EMAIL_ADDRESS_PATTERN}\\b`, 'i'),
-    new RegExp(`^(?:email|mail)\\s+(?:to\\s+)?${EMAIL_ADDRESS_PATTERN}\\b`, 'i'),
-  ]
+  const emailRegex = /\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g
+  const emails = trimmed.match(emailRegex)
 
-  for (const pattern of recipientPatterns) {
-    const match = trimmed.match(pattern)
-    if (match?.[1]) {
-      const bodyText = trimmed.slice((match.index ?? 0) + match[0].length).trim()
-      return { to: match[1], isIntent: true, bodyText }
+  if (emails && emails.length > 0) {
+    const toRecipients = [...new Set(emails.map(e => e.trim()))]
+
+    let lastEmailIndex = 0
+    let match;
+    emailRegex.lastIndex = 0
+    while ((match = emailRegex.exec(trimmed)) !== null) {
+      lastEmailIndex = match.index + match[0].length
     }
+
+    let bodyText = trimmed.slice(lastEmailIndex).trim()
+    bodyText = bodyText.replace(/^[,;\s]*(?:and|saying|with|subject|body)*[,;\s]*/i, '').trim()
+
+    const toResult = toRecipients.length === 1 ? toRecipients[0] : toRecipients
+    return { to: toResult, isIntent: true, bodyText }
   }
 
   return { to: null, isIntent: true, bodyText: '' }
@@ -433,8 +439,8 @@ function detectSlackSendIntent(message: string): { channel: string | null; isInt
 
   // If the prompt is about renaming, updating, or editing the channel name itself,
   // we do NOT treat this as a standard Slack message send intent.
-  const isRenameIntent = /\brename\b/i.test(trimmed) || 
-                         (/\b(?:edit|update|change)\b/i.test(trimmed) && /\b(?:channel|name)\b/i.test(trimmed))
+  const isRenameIntent = /\brename\b/i.test(trimmed) ||
+    (/\b(?:edit|update|change)\b/i.test(trimmed) && /\b(?:channel|name)\b/i.test(trimmed))
   if (isRenameIntent) return { channel: null, isIntent: false, bodyText: '' }
 
   const pattern = /^(?:send\s+(?:an?\s+)?slack\s+message\s+(?:to\s+)?|post\s+(?:a\s+message\s+)?(?:to\s+)?(?:slack\s+|channel\s+)?|message\s+(?:to\s+)?)\b/i
@@ -491,9 +497,9 @@ function extractSlackDMParts(message: string): {
   // Heuristic: name = first 2-3 words, message = rest
   // Message content often starts with question words or verbs
   const MSG_STARTERS = ['how', 'what', 'when', 'where', 'why', 'can', 'could', 'please',
-                        'that', 'if', 'about', 'regarding', 'asking', 'let', 'just',
-                        'need', 'want', 'would', 'say', 'tell', 'inform', 'update',
-                        'check', 'ask', 'remind', 'the', 'is', 'are']
+    'that', 'if', 'about', 'regarding', 'asking', 'let', 'just',
+    'need', 'want', 'would', 'say', 'tell', 'inform', 'update',
+    'check', 'ask', 'remind', 'the', 'is', 'are']
   const words = m.split(/\s+/)
 
   // Name ends when we hit a message-starter word (look at words 1–4)
@@ -563,7 +569,7 @@ function parseMultiRecipientSlack(message: string): ParsedSlackMulti | null {
     const colonMatch = clean.match(/^(.+?):\s*(.+)$/i)
     if (colonMatch) {
       const recipients = splitRecipients(colonMatch[1])
-      const content    = colonMatch[2].trim()
+      const content = colonMatch[2].trim()
       if (recipients.length >= 1 && content) return { recipients, content, tone, isMulti: recipients.length > 1 }
     }
     return null
@@ -571,7 +577,7 @@ function parseMultiRecipientSlack(message: string): ParsedSlackMulti | null {
 
   // All tokens sorted by position (end index)
   const allTokens = [...channelTokens, ...userTokens].sort((a, b) => a.end - b.end)
-  const lastEnd   = allTokens[allTokens.length - 1].end
+  const lastEnd = allTokens[allTokens.length - 1].end
 
   // Message = everything after the last token, stripping leading ", and :" separators
   const content = clean.slice(lastEnd).replace(/^\s*[,\s]*(?:and\s+)?:?\s*/i, '').trim()
@@ -627,16 +633,16 @@ async function resolveSlackRecipient(
   const user = await slackFindUser(userQuery).catch(() => null)
   if (user?.found && user.id) {
     // Open DM to get channel ID
-    const dm = await slackCreateDM(user.id, '').catch(() => null) as Record<string,unknown> | null
-    const dmId = (dm as Record<string,unknown> | null)?.channel as string | undefined
+    const dm = await slackCreateDM(user.id, '').catch(() => null) as Record<string, unknown> | null
+    const dmId = (dm as Record<string, unknown> | null)?.channel as string | undefined
     // slackCreateDM sends immediately — we just want the channel; use conversations.open instead
     const { WebClient } = await import('@slack/web-api')
-    const fs   = await import('fs')
+    const fs = await import('fs')
     const path = await import('path')
     const creds = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'credentials', 'slack_credentials.json'), 'utf-8')) as { admin_token?: string; token: string }
     const client = new WebClient(creds.admin_token ?? creds.token)
     const opened = await client.conversations.open({ users: user.id }).catch(() => null)
-    const channelId = (opened?.channel as Record<string,unknown>)?.id as string ?? user.id
+    const channelId = (opened?.channel as Record<string, unknown>)?.id as string ?? user.id
     return { id: channelId, name: user.real_name ?? userQuery, is_dm: true }
   }
 
@@ -725,7 +731,7 @@ export async function runChat(
 ): Promise<ChatResult> {
 
   // ── Step 1: connected services ──
-  const toolsIndex   = getTools()
+  const toolsIndex = getTools()
   const memorySummary = getMemorySummary()
 
   const connectedServices = Object.entries(toolsIndex)
@@ -746,6 +752,192 @@ export async function runChat(
     return { reply: '', tool_calls: [], needs_connection: neededButMissing }
   }
 
+  // ── Step 2-platform-search: intercept explicit queries like "search (word) in Gmail/Email/Slack/Notion" ──
+  const PLATFORM_SEARCH_RE = /^search\s+(?:for\s+)?["']?([^"'\n]+?)["']?\s+in\s+(gmail|email|slack|notion)\b/i
+  const searchMatch = userMessage.trim().match(PLATFORM_SEARCH_RE)
+
+  // ── Step 2-platform-list: intercept explicit queries like "list (something) in Gmail/Email/Slack/Notion" ──
+  const PLATFORM_LIST_RE = /^list\s+(?:all\s+)?(?:for\s+)?["']?([^"'\n]+?)["']?\s+in\s+(gmail|email|slack|notion)\b/i
+  const listMatch = userMessage.trim().match(PLATFORM_LIST_RE)
+
+  if (searchMatch) {
+    const query = searchMatch[1].trim()
+    let platform = searchMatch[2].toLowerCase()
+    if (platform === 'email') platform = 'gmail'
+
+    if (platform === 'gmail') {
+      if (!isGmailConnected()) {
+        return { reply: '', tool_calls: [], needs_connection: ['gmail'] }
+      }
+
+      // "Search" category: Intelligent keyword/content-based searching
+      let gmailQuery = query
+
+      // Smart extraction for common prefixes:
+      // "subject deployment done" -> "subject:(deployment done)"
+      const subjectMatch = query.match(/^subject\s+(.+)$/i)
+      if (subjectMatch) {
+        gmailQuery = `subject:(${subjectMatch[1].trim()})`
+      } else {
+        const fromMatch = query.match(/^from\s+(.+)$/i)
+        if (fromMatch) {
+          gmailQuery = `from:${fromMatch[1].trim()}`
+        } else {
+          const toMatch = query.match(/^to\s+(.+)$/i)
+          if (toMatch) {
+            gmailQuery = `to:${toMatch[1].trim()}`
+          }
+        }
+      }
+
+      const { gmailSearchMessages } = await import('./gmail')
+      const result = await gmailSearchMessages(gmailQuery, 50)
+      const msgs = result.messages ?? []
+      const structured = msgs.map((m: Record<string, unknown>) => ({
+        id: String(m.id ?? ''),
+        subject: String(m.subject ?? '(no subject)'),
+        from: String(m.from ?? ''),
+        date: String(m.date ?? ''),
+        snippet: String(m.snippet ?? ''),
+      }))
+      return {
+        reply: `Here are the search results for **"${query}"** in Gmail.`,
+        tool_calls: [],
+        action_type: 'gmail_search_results',
+        action_data: {
+          action_type: 'gmail_search_results',
+          query: gmailQuery,
+          messages: structured,
+          total: msgs.length,
+        } as GmailSearchResultsAction,
+      }
+    }
+
+    if (platform === 'slack') {
+      if (!isSlackConnected()) {
+        return { reply: '', tool_calls: [], needs_connection: ['slack'] }
+      }
+      const { slackSearchMessages } = await import('./slack')
+      const result = await slackSearchMessages(query, 100)
+      const msgs = result.results ?? []
+      return {
+        reply: `Here are the search results for **"${query}"** in Slack.`,
+        tool_calls: [],
+        action_type: 'slack_search_results',
+        action_data: {
+          action_type: 'slack_search_results',
+          query,
+          messages: msgs,
+          total: msgs.length,
+        } as SlackSearchResultsAction,
+      }
+    }
+
+    if (platform === 'notion') {
+      if (!isNotionConnected()) {
+        return { reply: '', tool_calls: [], needs_connection: ['notion'] }
+      }
+      const { notionSearchPages } = await import('./notion')
+      const result = await notionSearchPages(query)
+      const pages = result.pages ?? []
+      return {
+        reply: `Here are the search results for **"${query}"** in Notion.`,
+        tool_calls: [],
+        action_type: 'notion_pages_list',
+        action_data: {
+          action_type: 'notion_pages_list',
+          pages: pages.map(p => ({
+            id: p.id,
+            title: p.title,
+            url: p.url ?? undefined,
+            last_edited: p.last_edited ?? undefined,
+          })),
+          total: pages.length,
+        } as NotionPagesListAction,
+      }
+    }
+  } else if (listMatch) {
+    const query = listMatch[1].trim()
+    let platform = listMatch[2].toLowerCase()
+    if (platform === 'email') platform = 'gmail'
+
+    if (platform === 'gmail') {
+      if (!isGmailConnected()) {
+        return { reply: '', tool_calls: [], needs_connection: ['gmail'] }
+      }
+
+      // "List" category: category/type/filter-based listing operations
+      let gmailQuery = 'in:inbox' // default fallback
+      const lowerQuery = query.toLowerCase().trim()
+
+      if (lowerQuery === 'inbox' || lowerQuery === 'all inbox' || lowerQuery === 'inboxes' || lowerQuery === 'all inbox mails') {
+        gmailQuery = 'in:inbox'
+      } else if (lowerQuery === 'star messages' || lowerQuery === 'starred messages' || lowerQuery === 'star' || lowerQuery === 'starred' || lowerQuery === 'favorites' || lowerQuery === 'all starred') {
+        gmailQuery = 'is:starred'
+      } else if (lowerQuery === 'pdf files' || lowerQuery === 'pdf file' || lowerQuery === 'pdfs' || lowerQuery === 'pdf') {
+        gmailQuery = 'filename:pdf'
+      } else if (lowerQuery === 'attachment' || lowerQuery === 'attachments' || lowerQuery === 'files') {
+        gmailQuery = 'has:attachment'
+      } else if (lowerQuery === 'spam' || lowerQuery === 'spam mails' || lowerQuery === 'all spam') {
+        gmailQuery = 'in:spam'
+      } else if (lowerQuery === 'drafts' || lowerQuery === 'draft' || lowerQuery === 'draft messages' || lowerQuery === 'all drafts') {
+        gmailQuery = 'in:drafts'
+      } else if (lowerQuery === 'sent' || lowerQuery === 'sent messages' || lowerQuery === 'sent mails' || lowerQuery === 'all sent') {
+        gmailQuery = 'in:sent'
+      } else if (lowerQuery === 'trash' || lowerQuery === 'deleted' || lowerQuery === 'deleted messages' || lowerQuery === 'all trash') {
+        gmailQuery = 'in:trash'
+      } else if (lowerQuery === 'unread' || lowerQuery === 'unread messages' || lowerQuery === 'all unread') {
+        gmailQuery = 'is:unread'
+      } else if (lowerQuery === 'read' || lowerQuery === 'read messages' || lowerQuery === 'all read') {
+        gmailQuery = 'is:read'
+      } else if (lowerQuery === 'important' || lowerQuery === 'important messages' || lowerQuery === 'all important') {
+        gmailQuery = 'is:important'
+      } else if (lowerQuery === 'all mail' || lowerQuery === 'all mails' || lowerQuery === 'all email' || lowerQuery === 'all emails' || lowerQuery === 'all data') {
+        gmailQuery = 'in:anywhere'
+      } else if (lowerQuery === 'social' || lowerQuery === 'social mails' || lowerQuery === 'social messages') {
+        gmailQuery = 'category:social'
+      } else if (lowerQuery === 'promo' || lowerQuery === 'promo mails' || lowerQuery === 'promotions' || lowerQuery === 'promo messages') {
+        gmailQuery = 'category:promotions'
+      } else if (lowerQuery === 'updates' || lowerQuery === 'updates mails' || lowerQuery === 'update messages') {
+        gmailQuery = 'category:updates'
+      } else if (lowerQuery === 'primary' || lowerQuery === 'primary mails' || lowerQuery === 'primary messages') {
+        gmailQuery = 'category:primary'
+      } else if (lowerQuery === 'image' || lowerQuery === 'images' || lowerQuery === 'jpg' || lowerQuery === 'png') {
+        gmailQuery = 'filename:jpg OR filename:png'
+      } else if (lowerQuery === 'doc' || lowerQuery === 'docs' || lowerQuery === 'document' || lowerQuery === 'docx') {
+        gmailQuery = 'filename:docx OR filename:doc'
+      } else if (lowerQuery === 'sheet' || lowerQuery === 'sheets' || lowerQuery === 'spreadsheet' || lowerQuery === 'xlsx') {
+        gmailQuery = 'filename:xlsx OR filename:xls'
+      } else if (lowerQuery === 'presentation' || lowerQuery === 'presentations' || lowerQuery === 'ppt') {
+        gmailQuery = 'filename:ppt OR filename:pptx'
+      } else if (lowerQuery === 'drive' || lowerQuery === 'drive files') {
+        gmailQuery = 'has:drive'
+      }
+
+      const { gmailSearchMessages } = await import('./gmail')
+      const result = await gmailSearchMessages(gmailQuery, 50)
+      const msgs = result.messages ?? []
+      const structured = msgs.map((m: Record<string, unknown>) => ({
+        id: String(m.id ?? ''),
+        subject: String(m.subject ?? '(no subject)'),
+        from: String(m.from ?? ''),
+        date: String(m.date ?? ''),
+        snippet: String(m.snippet ?? ''),
+      }))
+      return {
+        reply: `Here are the listed items for **"${query}"** in Gmail.`,
+        tool_calls: [],
+        action_type: 'gmail_search_results',
+        action_data: {
+          action_type: 'gmail_search_results',
+          query: gmailQuery,
+          messages: structured,
+          total: msgs.length,
+        } as GmailSearchResultsAction,
+      }
+    }
+  }
+
   // ── Step 2a-gmail-search: intercept natural language Gmail search ─────────────
   const GMAIL_SEARCH_RE = /search\s+(gmail|mail|emails?|for\s+emails?)|find\s+(emails?|mail)|look\s+for\s+(emails?|mail)|show\s+(me\s+)?(emails?|mail|messages?)\s*(from|with|about|containing|related|regarding|today|yesterday|last)?|get\s+(emails?|mail|messages?)\s*(from|today|yesterday|last)?|emails?\s+(about|regarding|related\s+to|from|today|yesterday)|mail\s+(about|regarding|related\s+to)|(?:today'?s?|yesterday'?s?)\s+(emails?|mail|messages?)|last\s+\d+\s+(emails?|mail|messages?)/i
   if (isGmailConnected() && GMAIL_SEARCH_RE.test(userMessage)) {
@@ -763,10 +955,10 @@ export async function runChat(
     }
 
     const structured = msgs.map((m: Record<string, unknown>) => ({
-      id:      String(m.id ?? ''),
+      id: String(m.id ?? ''),
       subject: String(m.subject ?? '(no subject)'),
-      from:    String(m.from ?? ''),
-      date:    String(m.date ?? ''),
+      from: String(m.from ?? ''),
+      date: String(m.date ?? ''),
       snippet: String(m.snippet ?? ''),
     }))
 
@@ -805,8 +997,8 @@ export async function runChat(
     const qLabel = [
       summaryQuery.timeLabel,
       summaryQuery.channelName ? `#${summaryQuery.channelName}` : '',
-      summaryQuery.username    ? `@${summaryQuery.username}`    : '',
-      summaryQuery.keyword     ? `"${summaryQuery.keyword}"`    : '',
+      summaryQuery.username ? `@${summaryQuery.username}` : '',
+      summaryQuery.keyword ? `"${summaryQuery.keyword}"` : '',
     ].filter(Boolean).join(' · ') || 'Slack messages'
 
     return {
@@ -814,9 +1006,9 @@ export async function runChat(
       tool_calls: [],
       action_type: 'slack_summary',
       action_data: {
-        action_type:  'slack_summary',
+        action_type: 'slack_summary',
         summary,
-        query_label:  qLabel,
+        query_label: qLabel,
       } as SlackSummaryAction,
     }
   }
@@ -910,12 +1102,12 @@ export async function runChat(
   // ── Step 2a-slack-add-remove-user: intercept add/remove user commands ────────
   const SLACK_ADD_USER_RE = /(?:add|invite)\s+(?:user\s+)?@?([a-zA-Z0-9_\-\.]+)\s+to\s+(?:the\s+)?(?:slack\s+)?(?:channel\s+)?#?([a-zA-Z0-9_\-]+)/i
   const SLACK_REMOVE_USER_RE = /(?:remove|kick)\s+(?:user\s+)?@?([a-zA-Z0-9_\-\.]+)\s+from\s+(?:the\s+)?(?:slack\s+)?(?:channel\s+)?#?([a-zA-Z0-9_\-]+)/i
-  
+
   if (isSlackConnected() && (SLACK_ADD_USER_RE.test(userMessage) || SLACK_REMOVE_USER_RE.test(userMessage))) {
     const slack = await import('./slack')
     const addMatch = userMessage.match(SLACK_ADD_USER_RE)
     const removeMatch = userMessage.match(SLACK_REMOVE_USER_RE)
-    
+
     if (addMatch) {
       const userName = addMatch[1]
       const channelName = addMatch[2]
@@ -946,11 +1138,11 @@ export async function runChat(
         reply: `Please confirm before I remove **@${userName}** from **#${channelName}**.`,
         tool_calls: [],
         action_type: 'slack_delete',
-        action_data: { 
-          action_type: 'slack_delete', 
-          kind: 'user_from_channel', 
-          label: `user @${userName} from #${channelName}`, 
-          action: 'kick_user_from_channel', 
+        action_data: {
+          action_type: 'slack_delete',
+          kind: 'user_from_channel',
+          label: `user @${userName} from #${channelName}`,
+          action: 'kick_user_from_channel',
           params: { channel_id: channelName, user_id: userName },
           preview: [`User: @${userName}`, `Channel: #${channelName}`]
         },
@@ -1010,8 +1202,8 @@ export async function runChat(
   const SLACK_EDIT_RE = /(?:edit|update|change|modify|rewrite)\s+(?:my\s+)?(?:last|latest|recent|the\s+last)?\s*(?:slack\s+)?(?:message|msg)\s+(?:in|from|on|at)\s+#?([a-zA-Z0-9_-]+)(?:\s+(?:to|with|as):?\s*(.+))?/i
   if (isSlackConnected() && SLACK_EDIT_RE.test(userMessage)) {
     const editMatch = userMessage.match(SLACK_EDIT_RE)!
-    const chRaw     = editMatch[1].trim()
-    const newText   = editMatch[2]?.trim() ?? ''
+    const chRaw = editMatch[1].trim()
+    const newText = editMatch[2]?.trim() ?? ''
 
     const { slackFindChannel, slackGetMessages } = await import('./slack')
 
@@ -1036,19 +1228,19 @@ export async function runChat(
 
     const lastMsg = msgs[0]
     const currentText = String(lastMsg.text ?? '')
-    const ts          = String(lastMsg.ts ?? '')
+    const ts = String(lastMsg.ts ?? '')
 
     return {
       reply: `Here is the last message in **#${chRes.name ?? chRaw}**. Edit the text below and confirm to update it in Slack.`,
       tool_calls: [],
       action_type: 'slack_edit',
       action_data: {
-        action_type:  'slack_edit',
-        channel_id:   chRes.id,
+        action_type: 'slack_edit',
+        channel_id: chRes.id,
         channel_name: chRes.name ?? chRaw,
         ts,
         current_text: currentText,
-        new_text:     newText || currentText,  // pre-fill with new text if provided, else current
+        new_text: newText || currentText,  // pre-fill with new text if provided, else current
       } as SlackEditAction,
     }
   }
@@ -1060,7 +1252,7 @@ export async function runChat(
     const slack = await import('./slack')
 
     // helper: build a delete action response
-    function deleteCard(kind: SlackDeleteAction['kind'], label: string, action: string, params: Record<string,string|number>, preview: string[] = []) {
+    function deleteCard(kind: SlackDeleteAction['kind'], label: string, action: string, params: Record<string, string | number>, preview: string[] = []) {
       return {
         reply: `I found **${label}**. Please confirm before I delete it.`,
         tool_calls: [] as ToolCallRecord[],
@@ -1072,7 +1264,7 @@ export async function runChat(
     // ── Delete last N messages ──────────────────────────────────────────────
     const lastNMatch = um.match(/delete\s+(?:the\s+)?(?:last\s+)?(\d+)?\s*messages?\s+(?:from\s+)?(?:in\s+)?#?([a-z0-9_-]+)?/i)
     if (/delete\s+(?:the\s+)?(?:last\s+)?(?:\d+\s+)?messages?/i.test(um)) {
-      const n       = parseInt(um.match(/(\d+)\s+messages?/)?.[1] ?? '1')
+      const n = parseInt(um.match(/(\d+)\s+messages?/)?.[1] ?? '1')
       const chMatch = userMessage.match(/#([a-zA-Z0-9_-]+)/)
       let channelId = 'general', channelName = 'general'
       if (chMatch) {
@@ -1082,7 +1274,7 @@ export async function runChat(
       }
       // Fetch preview of messages to show
       const hist = await (await import('./slack')).slackGetMessages(channelId, n)
-      const preview = (hist.messages ?? []).map((m: Record<string,unknown>) => String(m.text ?? '').slice(0, 60))
+      const preview = (hist.messages ?? []).map((m: Record<string, unknown>) => String(m.text ?? '').slice(0, 60))
       return deleteCard('messages', `last ${n} message(s) in #${channelName}`, 'delete_last_messages', { channel: channelId, count: n }, preview)
     }
 
@@ -1108,10 +1300,10 @@ export async function runChat(
     if (/pins?/i.test(um)) {
       const chMatch = userMessage.match(/#([a-zA-Z0-9_-]+)/)
       if (chMatch) {
-        const ch     = await slack.slackFindChannel(chMatch[1])
-        const pins   = await slack.slackGetPinnedMessages(ch.found ? ch.id! : chMatch[1])
-        const preview = (pins.pins as Array<Record<string,unknown>>).map(p => {
-          const msg = p.message as Record<string,unknown> ?? {}
+        const ch = await slack.slackFindChannel(chMatch[1])
+        const pins = await slack.slackGetPinnedMessages(ch.found ? ch.id! : chMatch[1])
+        const preview = (pins.pins as Array<Record<string, unknown>>).map(p => {
+          const msg = p.message as Record<string, unknown> ?? {}
           return String(msg.text ?? '').slice(0, 60)
         })
         if (!preview.length) return { reply: `No pinned messages in #${chMatch[1]}.`, tool_calls: [] }
@@ -1123,8 +1315,8 @@ export async function runChat(
     // ── Delete files ────────────────────────────────────────────────────────
     if (/files?|images?|pdfs?|documents?|uploads?/i.test(um)) {
       const fileType = /image/i.test(um) ? 'images' : /pdf/i.test(um) ? 'pdfs' : /doc/i.test(um) ? 'docs' : undefined
-      const files    = await slack.slackListFiles(fileType, 10)
-      const preview  = files.files.map(f => `${f.type.toUpperCase()} • ${f.name} (${f.size_kb}KB)`)
+      const files = await slack.slackListFiles(fileType, 10)
+      const preview = files.files.map(f => `${f.type.toUpperCase()} • ${f.name} (${f.size_kb}KB)`)
       if (!files.files.length) return { reply: 'No files found to delete.', tool_calls: [] }
       return deleteCard('files', `${files.files.length} file(s)${fileType ? ` (${fileType})` : ''}`, 'delete_files', { file_type: fileType ?? 'all' }, preview)
     }
@@ -1132,7 +1324,7 @@ export async function runChat(
     // ── Delete reminder ─────────────────────────────────────────────────────
     if (/reminders?/i.test(um)) {
       const reminders = await slack.slackListReminders()
-      const preview   = reminders.reminders.map(r => r.text.slice(0, 60))
+      const preview = reminders.reminders.map(r => r.text.slice(0, 60))
       if (!reminders.reminders.length) return { reply: 'No reminders found.', tool_calls: [] }
       return deleteCard('reminder', `${reminders.reminders.length} reminder(s)`, 'delete_all_reminders', {}, preview)
     }
@@ -1149,10 +1341,10 @@ export async function runChat(
 
     // ── Remove user from channel ────────────────────────────────────────────
     if (/user|member/i.test(um)) {
-      const chMatch   = userMessage.match(/#([a-zA-Z0-9_-]+)/)
+      const chMatch = userMessage.match(/#([a-zA-Z0-9_-]+)/)
       const userMatch = userMessage.match(/(?:user|member|remove)\s+@?([a-zA-Z][a-zA-Z0-9._-]{1,30})/i)
       if (chMatch && userMatch) {
-        const ch   = await slack.slackFindChannel(chMatch[1])
+        const ch = await slack.slackFindChannel(chMatch[1])
         const user = await slack.slackFindUser(userMatch[1])
         return deleteCard('user_from_channel', `@${userMatch[1]} from #${chMatch[1]}`, 'remove_user', { channel_id: ch.found ? ch.id! : chMatch[1], user_id: user.found ? user.id! : userMatch[1] })
       }
@@ -1274,12 +1466,12 @@ export async function runChat(
     // ── 5. Pinned messages ────────────────────────────────────────────────────
     if (/pinned\s+messages?/i.test(userMessage)) {
       const chMatch = userMessage.match(/#([a-zA-Z0-9_-]+)/)
-      const chName  = chMatch?.[1] ?? 'general'
-      const chRes   = await slack.slackFindChannel(chName)
+      const chName = chMatch?.[1] ?? 'general'
+      const chRes = await slack.slackFindChannel(chName)
       const channel = chRes.found ? chRes.id! : chName
-      const result  = await slack.slackGetPinnedMessages(channel)
+      const result = await slack.slackGetPinnedMessages(channel)
       const rows = (result.pins as Array<Record<string, unknown>>).map(p => {
-        const msg = p.message as Record<string,unknown> ?? {}
+        const msg = p.message as Record<string, unknown> ?? {}
         return { ts: String(msg.ts ?? ''), channel_id: channel, channel_name: chName, text: String(msg.text ?? ''), permalink: '', username: String(msg.user ?? '') }
       })
       return slackTable('pinned', rows, `Found **${rows.length}** pinned message(s) in #${chName}`) ?? { reply: `No pinned messages in #${chName}.`, tool_calls: [] }
@@ -1562,7 +1754,7 @@ export async function runChat(
     if (isSummarize) {
       // Extract channel name if mentioned
       const chMatch = userMessage.match(/#([a-zA-Z0-9_-]+)/i)
-      const chName  = chMatch?.[1] ?? null
+      const chName = chMatch?.[1] ?? null
       const { slackListChannels, slackGetMessages } = await import('./slack')
 
       let channel = chName
@@ -1697,10 +1889,10 @@ export async function runChat(
 
       const multiDraft = {
         ...slackDraft,
-        channel:      resolved[0].id,
+        channel: resolved[0].id,
         display_name: resolved[0].name,
-        is_dm:        resolved[0].is_dm,
-        recipients:   resolved,
+        is_dm: resolved[0].is_dm,
+        recipients: resolved,
       }
 
       const draftId = `draft_${uuidv4().slice(0, 8)}`
@@ -1772,9 +1964,9 @@ export async function runChat(
       action_data: {
         action_type: 'notion_pages_list',
         pages: pages.map(p => ({
-          id:          p.id,
-          title:       p.title,
-          url:         p.url ?? undefined,
+          id: p.id,
+          title: p.title,
+          url: p.url ?? undefined,
           last_edited: p.last_edited ?? undefined,
         })),
         total: pages.length,
@@ -1879,10 +2071,10 @@ export async function runChat(
 
       const multiDraft = {
         ...slackDraft,
-        channel:      resolved[0].id,
+        channel: resolved[0].id,
         display_name: resolved[0].name,
-        is_dm:        resolved[0].is_dm,
-        recipients:   resolved,
+        is_dm: resolved[0].is_dm,
+        recipients: resolved,
       }
 
       const draftId = `draft_${uuidv4().slice(0, 8)}`
@@ -1940,10 +2132,10 @@ export async function runChat(
         const dmChannel = resolved?.id ?? matched.id!
         const dmDraft = {
           ...slackDraft,
-          channel:      dmChannel,
+          channel: dmChannel,
           display_name: matched.real_name ?? matched.name ?? 'User',
-          is_dm:        true,
-          recipients:   [{ id: dmChannel, name: matched.real_name ?? matched.name ?? 'User', is_dm: true }],
+          is_dm: true,
+          recipients: [{ id: dmChannel, name: matched.real_name ?? matched.name ?? 'User', is_dm: true }],
         }
         const draftId = `draft_${uuidv4().slice(0, 8)}`
         saveDraft(draftId, dmDraft)
@@ -2106,16 +2298,16 @@ export function markdownToUiBlocks(markdown: string): NotionBlock[] {
     const trimmed = line.trim()
     if (!trimmed) continue
 
-    if (trimmed.startsWith('# '))         { blocks.push({ type: 'heading_1', text: trimmed.slice(2) }); listCounter = 0 }
-    else if (trimmed.startsWith('## '))   { blocks.push({ type: 'heading_2', text: trimmed.slice(3) }); listCounter = 0 }
-    else if (trimmed.startsWith('### '))  { blocks.push({ type: 'heading_3', text: trimmed.slice(4) }); listCounter = 0 }
-    else if (trimmed.startsWith('- [x] ')){ blocks.push({ type: 'to_do', text: trimmed.slice(6), checked: true }); listCounter = 0 }
-    else if (trimmed.startsWith('- [ ] ')){ blocks.push({ type: 'to_do', text: trimmed.slice(6), checked: false }); listCounter = 0 }
-    else if (trimmed.startsWith('>> '))   { blocks.push({ type: 'callout', text: trimmed.slice(3) }); listCounter = 0 }
-    else if (trimmed.startsWith('> '))    { blocks.push({ type: 'quote', text: trimmed.slice(2) }); listCounter = 0 }
+    if (trimmed.startsWith('# ')) { blocks.push({ type: 'heading_1', text: trimmed.slice(2) }); listCounter = 0 }
+    else if (trimmed.startsWith('## ')) { blocks.push({ type: 'heading_2', text: trimmed.slice(3) }); listCounter = 0 }
+    else if (trimmed.startsWith('### ')) { blocks.push({ type: 'heading_3', text: trimmed.slice(4) }); listCounter = 0 }
+    else if (trimmed.startsWith('- [x] ')) { blocks.push({ type: 'to_do', text: trimmed.slice(6), checked: true }); listCounter = 0 }
+    else if (trimmed.startsWith('- [ ] ')) { blocks.push({ type: 'to_do', text: trimmed.slice(6), checked: false }); listCounter = 0 }
+    else if (trimmed.startsWith('>> ')) { blocks.push({ type: 'callout', text: trimmed.slice(3) }); listCounter = 0 }
+    else if (trimmed.startsWith('> ')) { blocks.push({ type: 'quote', text: trimmed.slice(2) }); listCounter = 0 }
     else if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) { blocks.push({ type: 'bulleted_list_item', text: trimmed.slice(2) }); listCounter = 0 }
-    else if (/^\d+\. /.test(trimmed))    { listCounter++; blocks.push({ type: 'numbered_list_item', text: trimmed.replace(/^\d+\. /, ''), number: listCounter }) }
-    else if (trimmed === '---')           { blocks.push({ type: 'divider', text: '' }); listCounter = 0 }
+    else if (/^\d+\. /.test(trimmed)) { listCounter++; blocks.push({ type: 'numbered_list_item', text: trimmed.replace(/^\d+\. /, ''), number: listCounter }) }
+    else if (trimmed === '---') { blocks.push({ type: 'divider', text: '' }); listCounter = 0 }
     else if (trimmed.startsWith('| ') && trimmed.endsWith('|')) {
       // Table row — collect and batch
       if (blocks.length > 0 && blocks[blocks.length - 1].type === 'table') {

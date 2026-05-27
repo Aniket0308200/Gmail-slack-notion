@@ -1,38 +1,16 @@
 'use client'
 
 import { useState, Fragment } from 'react'
-import { Mail, ExternalLink, Search, ChevronLeft, ChevronRight, Trash2, AlertTriangle, Loader2, CheckCircle } from 'lucide-react'
+import {
+  Mail, ExternalLink, Search, ChevronLeft, ChevronRight, Trash2,
+  AlertTriangle, Loader2, CheckCircle, Star, Archive, Reply, Forward,
+  Send, X, Check, Eye
+} from 'lucide-react'
 
 const PAGE_SIZE = 15
 
 // ── Row-level delete state ─────────────────────────────────────────────────────
 type RowDeleteState = 'idle' | 'confirming' | 'deleting' | 'done' | 'error'
-
-function useRowDelete() {
-  const [rowStates, setRowStates] = useState<Record<string, RowDeleteState>>({})
-  const [errors, setErrors]       = useState<Record<string, string>>({})
-
-  function ask(key: string)   { setRowStates(s => ({ ...s, [key]: 'confirming' })) }
-  function cancel(key: string){ setRowStates(s => ({ ...s, [key]: 'idle' })) }
-
-  async function confirm(key: string, messageId: string) {
-    setRowStates(s => ({ ...s, [key]: 'deleting' }))
-    try {
-      const res  = await fetch('/api/gmail/trash', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message_id: messageId }),
-      })
-      const data = await res.json() as { error?: string }
-      if (!res.ok) throw new Error(data.error ?? 'Failed to trash email')
-      setRowStates(s => ({ ...s, [key]: 'done' }))
-    } catch (err) {
-      setErrors(e => ({ ...e, [key]: err instanceof Error ? err.message : 'Failed' }))
-      setRowStates(s => ({ ...s, [key]: 'error' }))
-    }
-  }
-  return { rowStates, errors, ask, cancel, confirm }
-}
 
 export interface GmailSearchResult {
   id: string
@@ -46,19 +24,26 @@ interface GmailSearchResultsCardProps {
   query: string
   messages: GmailSearchResult[]
   total: number
+  mode?: 'search' | 'list'
 }
 
 function gmailLink(id: string) {
   return `https://mail.google.com/mail/u/0/#all/${id}`
 }
 
-function shortDate(raw: string) {
+function formatDateTime(raw: string) {
   if (!raw) return '—'
   try {
     const d = new Date(raw)
-    if (isNaN(d.getTime())) return raw.slice(0, 11)
-    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit' })
-  } catch { return raw.slice(0, 11) }
+    if (isNaN(d.getTime())) return raw.slice(0, 16)
+    return d.toLocaleDateString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      year: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit'
+    })
+  } catch { return raw.slice(0, 16) }
 }
 
 function shortFrom(raw: string) {
@@ -69,10 +54,154 @@ function shortFrom(raw: string) {
   return raw.slice(0, 25)
 }
 
-export default function GmailSearchResultsCard({ query, messages, total }: GmailSearchResultsCardProps) {
+export default function GmailSearchResultsCard({ query, messages, total, mode = 'search' }: GmailSearchResultsCardProps) {
   const [page, setPage]   = useState(0)
   const [items, setItems] = useState(messages)
-  const { rowStates, errors, ask, cancel, confirm } = useRowDelete()
+
+  // ── Action States ──
+  const [rowStates, setRowStates] = useState<Record<string, RowDeleteState>>({})
+  const [errors, setErrors]       = useState<Record<string, string>>({})
+  
+  const [starredIds, setStarredIds] = useState<Record<string, boolean>>({})
+  const [archivedIds, setArchivedIds] = useState<Record<string, boolean>>({})
+  const [readIds, setReadIds] = useState<Record<string, boolean>>({})
+
+  // Reply States
+  const [replyingToId, setReplyingToId] = useState<string | null>(null)
+  const [replyText, setReplyText] = useState('')
+  const [replyingStatus, setReplyingStatus] = useState<Record<string, 'idle' | 'sending' | 'success' | 'error'>>({})
+
+  // Forward States
+  const [forwardingToId, setForwardingToId] = useState<string | null>(null)
+  const [forwardEmail, setForwardEmail] = useState('')
+  const [forwardNote, setForwardNote] = useState('')
+  const [forwardingStatus, setForwardingStatus] = useState<Record<string, 'idle' | 'sending' | 'success' | 'error'>>({})
+
+  // Row Delete Methods
+  function askDelete(key: string)   { setRowStates(s => ({ ...s, [key]: 'confirming' })) }
+  function cancelDelete(key: string){ setRowStates(s => ({ ...s, [key]: 'idle' })) }
+
+  async function confirmDelete(key: string, messageId: string) {
+    setRowStates(s => ({ ...s, [key]: 'deleting' }))
+    try {
+      const res  = await fetch('/api/gmail/trash', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message_id: messageId }),
+      })
+      const data = await res.json() as { error?: string }
+      if (!res.ok) throw new Error(data.error ?? 'Failed to trash email')
+      setRowStates(s => ({ ...s, [key]: 'done' }))
+      setTimeout(() => removeRow(key), 1200)
+    } catch (err) {
+      setErrors(e => ({ ...e, [key]: err instanceof Error ? err.message : 'Failed' }))
+      setRowStates(s => ({ ...s, [key]: 'error' }))
+    }
+  }
+
+  // Star / Favorite Action
+  async function toggleStar(messageId: string) {
+    const isCurrentlyStarred = !!starredIds[messageId]
+    const nextStarredState = !isCurrentlyStarred
+
+    // Optimistic UI update
+    setStarredIds(prev => ({ ...prev, [messageId]: nextStarredState }))
+
+    try {
+      const res = await fetch('/api/gmail/star', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message_id: messageId,
+          action: nextStarredState ? 'star' : 'unstar'
+        })
+      })
+      if (!res.ok) throw new Error('Failed to update star state')
+    } catch (err) {
+      // Revert state on error
+      setStarredIds(prev => ({ ...prev, [messageId]: isCurrentlyStarred }))
+    }
+  }
+
+  // Archive Action
+  async function handleArchive(messageId: string) {
+    try {
+      const res = await fetch('/api/gmail/archive', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message_id: messageId })
+      })
+      if (!res.ok) throw new Error('Failed to archive')
+      setArchivedIds(prev => ({ ...prev, [messageId]: true }))
+      setTimeout(() => removeRow(messageId), 1000)
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to archive email')
+    }
+  }
+
+  // Reply Action
+  async function submitReply(messageId: string) {
+    if (!replyText.trim()) return
+    setReplyingStatus(prev => ({ ...prev, [messageId]: 'sending' }))
+    try {
+      const res = await fetch('/api/gmail/reply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message_id: messageId, body: replyText })
+      })
+      if (!res.ok) throw new Error('Failed to reply')
+      setReplyingStatus(prev => ({ ...prev, [messageId]: 'success' }))
+      setReplyText('')
+      setTimeout(() => {
+        setReplyingToId(null)
+        setReplyingStatus(prev => ({ ...prev, [messageId]: 'idle' }))
+      }, 1500)
+    } catch (err) {
+      setReplyingStatus(prev => ({ ...prev, [messageId]: 'error' }))
+    }
+  }
+
+  // Forward Action
+  async function submitForward(messageId: string) {
+    if (!forwardEmail.trim()) return
+    setForwardingStatus(prev => ({ ...prev, [messageId]: 'sending' }))
+    try {
+      const res = await fetch('/api/gmail/forward', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message_id: messageId, to: forwardEmail, note: forwardNote })
+      })
+      if (!res.ok) throw new Error('Failed to forward')
+      setForwardingStatus(prev => ({ ...prev, [messageId]: 'success' }))
+      setForwardEmail('')
+      setForwardNote('')
+      setTimeout(() => {
+        setForwardingToId(null)
+        setForwardingStatus(prev => ({ ...prev, [messageId]: 'idle' }))
+      }, 1500)
+    } catch (err) {
+      setForwardingStatus(prev => ({ ...prev, [messageId]: 'error' }))
+    }
+  }
+
+  // Read State Toggle
+  async function toggleRead(messageId: string) {
+    const isCurrentlyRead = !!readIds[messageId]
+    const nextReadState = !isCurrentlyRead
+    setReadIds(prev => ({ ...prev, [messageId]: nextReadState }))
+    try {
+      await fetch('/api/gmail/mark_read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message_id: messageId,
+          action: nextReadState ? 'read' : 'unread'
+        })
+      })
+    } catch (err) {
+      setReadIds(prev => ({ ...prev, [messageId]: isCurrentlyRead }))
+    }
+  }
 
   const totalPages  = Math.max(1, Math.ceil(items.length / PAGE_SIZE))
   const pageItems   = items.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE)
@@ -101,45 +230,72 @@ export default function GmailSearchResultsCard({ query, messages, total }: Gmail
     )
   }
 
+  const isList = mode === 'list'
+
   return (
-    <div className="rounded-2xl border border-red-500/20 bg-bg-card overflow-hidden w-full">
+    <div className={`rounded-2xl border bg-bg-card overflow-hidden w-full shadow-lg ${isList ? 'border-blue-500/20 shadow-blue-500/5' : 'border-red-500/20 shadow-red-500/5'}`}>
 
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-2.5 bg-red-500/10 border-b border-red-500/20">
+      <div className={`flex items-center justify-between px-4 py-3 border-b ${
+        isList
+          ? 'bg-gradient-to-r from-blue-500/10 to-blue-500/5 border-blue-500/20'
+          : 'bg-gradient-to-r from-red-500/10 to-red-500/5 border-red-500/20'
+      }`}>
         <div className="flex items-center gap-2">
-          <Mail size={14} className="text-red-400" />
-          <span className="text-sm font-semibold text-red-400">Gmail Search Results</span>
-          <span className="text-[10px] bg-red-500/20 text-red-300 border border-red-500/30 rounded-full px-2 py-0.5">
-            {messages.length} found
+          <Mail size={16} className={`${isList ? 'text-blue-400' : 'text-red-400 animate-pulse'}`} />
+          <span className={`text-sm font-bold tracking-wide uppercase ${isList ? 'text-blue-400' : 'text-red-400'}`}>
+            {isList ? 'Gmail Folder List' : 'Gmail Inbox Search'}
+          </span>
+          <span className={`text-[10px] border rounded-full px-2 py-0.5 font-semibold ${
+            isList
+              ? 'bg-blue-500/20 text-blue-300 border-blue-500/30'
+              : 'bg-red-500/20 text-red-300 border-red-500/30'
+          }`}>
+            {items.length} {isList ? 'listed' : 'matches'}
           </span>
         </div>
-        <span className="text-[10px] text-text-muted font-mono truncate max-w-[160px]">{query}</span>
+        <span className="text-[10px] text-text-muted font-mono bg-bg-tertiary px-2.5 py-1 rounded-md border border-border max-w-[200px] truncate">{query}</span>
       </div>
 
       {/* Table */}
       <div className="overflow-x-auto">
-        <table className="w-full text-[11px]">
+        <table className="w-full text-xs text-left">
           <thead>
-            <tr className="border-b border-border bg-bg-tertiary/60">
-              <th className="text-left px-3 py-2 text-text-muted font-medium w-6">#</th>
-              <th className="text-left px-3 py-2 text-text-muted font-medium">Subject</th>
-              <th className="text-left px-3 py-2 text-text-muted font-medium hidden sm:table-cell">From</th>
-              <th className="text-left px-3 py-2 text-text-muted font-medium hidden md:table-cell">Date</th>
-              <th className="text-right px-3 py-2 text-text-muted font-medium">Open</th>
-              <th className="text-center px-3 py-2 text-text-muted font-medium">Delete</th>
+            <tr className="border-b border-border bg-bg-tertiary/70 text-text-muted font-semibold">
+              <th className="px-3 py-3 w-8 text-center">#</th>
+              <th className="px-3 py-3 w-10 text-center"><Star size={12} /></th>
+              <th className="px-3 py-3 w-40">Sent By</th>
+              <th className="px-3 py-3 w-60">Subject</th>
+              <th className="px-3 py-3">Email Content</th>
+              <th className="px-3 py-3 w-32 hidden md:table-cell">Date & Time</th>
+              <th className="px-3 py-3 w-56 text-center">Actions</th>
             </tr>
           </thead>
           <tbody>
             {pageItems.map((m, i) => {
               const rowKey   = m.id
               const rowState = rowStates[rowKey] ?? 'idle'
+              const isStarred = !!starredIds[rowKey]
+              const isArchived = !!archivedIds[rowKey]
 
               if (rowState === 'done') {
                 return (
-                  <tr key={rowKey} className="border-b border-border/50 bg-green-500/5">
-                    <td colSpan={6} className="px-3 py-2.5">
-                      <div className="flex items-center gap-2 text-[11px] text-green-400">
-                        <CheckCircle size={12} /> Moved to Trash.
+                  <tr key={rowKey} className="border-b border-border/50 bg-green-500/5 transition-all duration-300">
+                    <td colSpan={7} className="px-4 py-4 text-center font-medium text-green-400">
+                      <div className="flex items-center justify-center gap-2">
+                        <CheckCircle size={14} className="animate-bounce" /> Removed and moved to Trash successfully.
+                      </div>
+                    </td>
+                  </tr>
+                )
+              }
+
+              if (isArchived) {
+                return (
+                  <tr key={rowKey} className="border-b border-border/50 bg-blue-500/5 transition-all duration-300">
+                    <td colSpan={7} className="px-4 py-4 text-center font-medium text-blue-400">
+                      <div className="flex items-center justify-center gap-2">
+                        <Archive size={14} className="animate-bounce" /> Successfully archived email message.
                       </div>
                     </td>
                   </tr>
@@ -148,26 +304,26 @@ export default function GmailSearchResultsCard({ query, messages, total }: Gmail
 
               if (rowState === 'confirming' || rowState === 'deleting' || rowState === 'error') {
                 return (
-                  <tr key={rowKey} className="border-b border-border/50 bg-red-500/5">
-                    <td colSpan={6} className="px-3 py-3">
-                      <div className="flex items-center gap-3 flex-wrap">
-                        <AlertTriangle size={13} className="text-red-400 flex-shrink-0" />
-                        <span className="text-[11px] text-text-primary">
-                          Move <span className="font-medium text-red-300">&ldquo;{(m.subject || '(no subject)').slice(0, 45)}&rdquo;</span> to Trash?
+                  <tr key={rowKey} className="border-b border-border/50 bg-red-500/5 transition-all">
+                    <td colSpan={7} className="px-4 py-4">
+                      <div className="flex items-center gap-3 justify-center flex-wrap">
+                        <AlertTriangle size={15} className="text-red-400 animate-bounce flex-shrink-0" />
+                        <span className="text-sm font-semibold text-text-primary text-center">
+                          “Do you want to bin/trash this mail?”
                         </span>
-                        {rowState === 'error' && <span className="text-[10px] text-red-400">{errors[rowKey]}</span>}
+                        {rowState === 'error' && <span className="text-xs text-red-400">({errors[rowKey]})</span>}
                         <div className="flex items-center gap-2 ml-auto">
                           <button
-                            onClick={() => confirm(rowKey, m.id).then(() => setTimeout(() => removeRow(rowKey), 800))}
+                            onClick={() => confirmDelete(rowKey, m.id)}
                             disabled={rowState === 'deleting'}
-                            className="flex items-center gap-1 px-3 py-1 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white text-[10px] font-semibold transition-colors"
+                            className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs transition-colors shadow-md shadow-red-950/20"
                           >
-                            {rowState === 'deleting' ? <><Loader2 size={10} className="animate-spin" /> Moving…</> : <><Trash2 size={10} /> Yes, Trash</>}
+                            {rowState === 'deleting' ? <><Loader2 size={12} className="animate-spin" /> Trashing…</> : 'Yes, Trash'}
                           </button>
                           <button
-                            onClick={() => cancel(rowKey)}
+                            onClick={() => cancelDelete(rowKey)}
                             disabled={rowState === 'deleting'}
-                            className="px-3 py-1 rounded-lg border border-border text-text-muted hover:text-text-primary text-[10px] transition-colors"
+                            className="px-4 py-1.5 rounded-xl border border-border text-text-muted hover:text-text-primary text-xs transition-colors bg-bg-card"
                           >
                             Cancel
                           </button>
@@ -179,43 +335,213 @@ export default function GmailSearchResultsCard({ query, messages, total }: Gmail
               }
 
               return (
-                <tr key={rowKey} className="border-b border-border/50 hover:bg-bg-tertiary/30 transition-colors group">
-                  <td className="px-3 py-2 text-text-muted">{globalStart + i + 1}</td>
-                  <td className="px-3 py-2 max-w-[200px]">
-                    <div className="text-text-primary font-medium truncate">{m.subject || '(no subject)'}</div>
-                    {m.snippet && (
-                      <div className="text-text-muted truncate mt-0.5 text-[10px]">{m.snippet.slice(0, 60)}</div>
-                    )}
-                  </td>
-                  <td className="px-3 py-2 text-text-secondary hidden sm:table-cell truncate max-w-[140px]">
-                    {shortFrom(m.from)}
-                  </td>
-                  <td className="px-3 py-2 text-text-muted hidden md:table-cell whitespace-nowrap">
-                    {shortDate(m.date)}
-                  </td>
-                  <td className="px-3 py-2 text-right">
-                    <a
-                      href={gmailLink(m.id)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 hover:border-red-500/40 text-red-400 hover:text-red-300 transition-colors"
-                      title="Open in Gmail"
-                    >
-                      <ExternalLink size={10} />
-                      <span className="hidden sm:inline">Open</span>
-                    </a>
-                  </td>
-                  <td className="px-2 py-2 text-center">
-                    <button
-                      onClick={() => ask(rowKey)}
-                      title="Move to Trash"
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 hover:border-red-500/40 text-red-400 hover:text-red-300 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
-                    >
-                      <Trash2 size={10} />
-                      <span className="hidden sm:inline text-[10px]">Del</span>
-                    </button>
-                  </td>
-                </tr>
+                <Fragment key={rowKey}>
+                  <tr className={`border-b border-border/50 hover:bg-bg-tertiary/20 transition-colors group ${readIds[rowKey] ? 'font-normal' : 'font-semibold'}`}>
+                    {/* Index */}
+                    <td className="px-3 py-3.5 text-center text-text-secondary font-mono">{globalStart + i + 1}</td>
+
+                    {/* Star Column */}
+                    <td className="px-3 py-3.5 text-center">
+                      <button
+                        onClick={() => toggleStar(m.id)}
+                        className="focus:outline-none transition-transform hover:scale-125"
+                        title={isStarred ? 'Starred' : 'Not Starred'}
+                      >
+                        <Star
+                          size={15}
+                          className={`${isStarred ? 'fill-yellow-400 text-yellow-400 drop-shadow-md' : 'text-text-secondary group-hover:text-text-primary'}`}
+                        />
+                      </button>
+                    </td>
+
+                    {/* Sent By */}
+                    <td className={`px-3 py-3.5 truncate max-w-[140px] ${readIds[rowKey] ? 'text-text-secondary' : 'text-text-primary font-bold'}`} title={m.from}>
+                      {shortFrom(m.from)}
+                    </td>
+
+                    {/* Subject */}
+                    <td className={`px-3 py-3.5 max-w-[200px] truncate ${readIds[rowKey] ? 'text-text-secondary' : 'text-text-primary font-bold'}`} title={m.subject}>
+                      {m.subject || '(no subject)'}
+                    </td>
+
+                    {/* Content Snippet */}
+                    <td className={`px-3 py-3.5 max-w-[320px] truncate ${readIds[rowKey] ? 'text-text-muted' : 'text-text-secondary font-medium'}`}>
+                      {m.snippet || '—'}
+                    </td>
+
+                    {/* Date */}
+                    <td className={`px-3 py-3.5 hidden md:table-cell whitespace-nowrap ${readIds[rowKey] ? 'text-text-muted' : 'text-text-secondary'}`}>
+                      {formatDateTime(m.date)}
+                    </td>
+
+                    {/* Action Panel */}
+                    <td className="px-3 py-3.5 text-center whitespace-nowrap">
+                      <div className="flex items-center justify-center gap-1">
+                        {/* Open in Gmail */}
+                        <a
+                          href={gmailLink(m.id)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="p-1.5 rounded-lg border border-border bg-bg-card hover:bg-bg-tertiary text-text-secondary hover:text-text-primary transition-all"
+                          title="Open full email in Gmail (opens in a new tab)"
+                        >
+                          <Eye size={13} />
+                        </a>
+
+                        {/* Archive */}
+                        <button
+                          onClick={() => handleArchive(m.id)}
+                          className="p-1.5 rounded-lg border border-border bg-bg-card text-text-secondary hover:text-blue-400 hover:bg-blue-400/10 transition-all"
+                          title="Archive Mail"
+                        >
+                          <Archive size={13} />
+                        </button>
+
+                        {/* Reply */}
+                        <button
+                          onClick={() => {
+                            setReplyingToId(replyingToId === m.id ? null : m.id)
+                            setForwardingToId(null)
+                          }}
+                          className={`p-1.5 rounded-lg border transition-all ${replyingToId === m.id ? 'bg-red-500/25 border-red-500/50 text-red-400' : 'border-border bg-bg-card text-text-secondary hover:text-red-400'}`}
+                          title="Reply to Sender"
+                        >
+                          <Reply size={13} />
+                        </button>
+
+                        {/* Forward */}
+                        <button
+                          onClick={() => {
+                            setForwardingToId(forwardingToId === m.id ? null : m.id)
+                            setReplyingToId(null)
+                          }}
+                          className={`p-1.5 rounded-lg border transition-all ${forwardingToId === m.id ? 'bg-purple-500/25 border-purple-500/50 text-purple-400' : 'border-border bg-bg-card text-text-secondary hover:text-purple-400'}`}
+                          title="Forward Mail"
+                        >
+                          <Forward size={13} />
+                        </button>
+
+                        {/* Delete / Bin */}
+                        <button
+                          onClick={() => askDelete(rowKey)}
+                          className="p-1.5 rounded-lg border border-border bg-bg-card text-text-secondary hover:text-red-500 hover:bg-red-500/10 transition-all"
+                          title="Move to Bin/Trash"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+
+                  {/* Inline Reply Panel */}
+                  {replyingToId === m.id && (
+                    <tr className="bg-red-500/[0.02]">
+                      <td colSpan={7} className="px-4 py-3 border-b border-border/40">
+                        <div className="flex flex-col gap-2 max-w-2xl mx-auto bg-bg-card p-3 rounded-xl border border-red-500/20 shadow-inner">
+                          <div className="flex items-center justify-between border-b border-border pb-1.5 mb-1">
+                            <span className="text-xs font-semibold text-red-400 flex items-center gap-1.5">
+                              <Reply size={12} /> Reply to {shortFrom(m.from)}
+                            </span>
+                            <button onClick={() => setReplyingToId(null)} className="text-text-muted hover:text-text-primary"><X size={12} /></button>
+                          </div>
+                          
+                          {replyingStatus[m.id] === 'success' ? (
+                            <div className="py-4 text-center text-green-400 flex items-center justify-center gap-1.5 text-xs font-semibold">
+                              <Check size={14} className="animate-bounce" /> Reply sent successfully!
+                            </div>
+                          ) : replyingStatus[m.id] === 'error' ? (
+                            <div className="py-2 text-center text-red-400 text-xs font-semibold">
+                              Failed to send reply. Please try again.
+                            </div>
+                          ) : (
+                            <>
+                              <textarea
+                                value={replyText}
+                                onChange={e => setReplyText(e.target.value)}
+                                placeholder="Type your reply here..."
+                                rows={3}
+                                className="w-full text-xs bg-bg-tertiary border border-border rounded-lg p-2.5 text-text-primary focus:outline-none focus:border-red-500/40 resize-none"
+                              />
+                              <div className="flex justify-end gap-2 mt-1">
+                                <button
+                                  onClick={() => setReplyingToId(null)}
+                                  className="px-3 py-1 rounded-lg border border-border text-[11px] text-text-muted hover:bg-bg-tertiary"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  onClick={() => submitReply(m.id)}
+                                  disabled={!replyText.trim() || replyingStatus[m.id] === 'sending'}
+                                  className="flex items-center gap-1 px-4 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white font-semibold text-[11px] disabled:opacity-40"
+                                >
+                                  {replyingStatus[m.id] === 'sending' ? <><Loader2 size={10} className="animate-spin" /> Sending...</> : <><Send size={10} /> Send Reply</>}
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+
+                  {/* Inline Forward Panel */}
+                  {forwardingToId === m.id && (
+                    <tr className="bg-purple-500/[0.02]">
+                      <td colSpan={7} className="px-4 py-3 border-b border-border/40">
+                        <div className="flex flex-col gap-2.5 max-w-2xl mx-auto bg-bg-card p-3 rounded-xl border border-purple-500/20 shadow-inner">
+                          <div className="flex items-center justify-between border-b border-border pb-1.5 mb-1">
+                            <span className="text-xs font-semibold text-purple-400 flex items-center gap-1.5">
+                              <Forward size={12} /> Forward Email
+                            </span>
+                            <button onClick={() => setForwardingToId(null)} className="text-text-muted hover:text-text-primary"><X size={12} /></button>
+                          </div>
+
+                          {forwardingStatus[m.id] === 'success' ? (
+                            <div className="py-4 text-center text-green-400 flex items-center justify-center gap-1.5 text-xs font-semibold">
+                              <Check size={14} className="animate-bounce" /> Forwarded successfully!
+                            </div>
+                          ) : forwardingStatus[m.id] === 'error' ? (
+                            <div className="py-2 text-center text-red-400 text-xs font-semibold">
+                              Failed to forward email. Check email address and try again.
+                            </div>
+                          ) : (
+                            <div className="space-y-2">
+                              <input
+                                type="email"
+                                value={forwardEmail}
+                                onChange={e => setForwardEmail(e.target.value)}
+                                placeholder="Recipient's email address (e.g. name@domain.com)..."
+                                className="w-full text-xs bg-bg-tertiary border border-border rounded-lg px-2.5 py-1.5 text-text-primary focus:outline-none focus:border-purple-500/40"
+                              />
+                              <textarea
+                                value={forwardNote}
+                                onChange={e => setForwardNote(e.target.value)}
+                                placeholder="Add an optional note to include (optional)..."
+                                rows={2}
+                                className="w-full text-xs bg-bg-tertiary border border-border rounded-lg p-2 text-text-primary focus:outline-none focus:border-purple-500/40 resize-none"
+                              />
+                              <div className="flex justify-end gap-2 mt-1">
+                                <button
+                                  onClick={() => setForwardingToId(null)}
+                                  className="px-3 py-1 rounded-lg border border-border text-[11px] text-text-muted hover:bg-bg-tertiary"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  onClick={() => submitForward(m.id)}
+                                  disabled={!forwardEmail.trim() || forwardingStatus[m.id] === 'sending'}
+                                  className="flex items-center gap-1 px-4 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-semibold text-[11px] disabled:opacity-40"
+                                >
+                                  {forwardingStatus[m.id] === 'sending' ? <><Loader2 size={10} className="animate-spin" /> Forwarding...</> : <><Send size={10} /> Forward</>}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               )
             })}
           </tbody>
@@ -223,11 +549,11 @@ export default function GmailSearchResultsCard({ query, messages, total }: Gmail
       </div>
 
       {/* Pagination footer */}
-      <div className="px-4 py-2.5 border-t border-border bg-bg-tertiary/30 flex items-center justify-between gap-2 flex-wrap">
+      <div className="px-4 py-3 border-t border-border bg-bg-tertiary/40 flex items-center justify-between gap-2 flex-wrap text-[11px]">
 
         {/* Left: count */}
-        <span className="text-[10px] text-text-muted whitespace-nowrap">
-          Showing <span className="text-text-secondary font-medium">{globalStart + 1}–{Math.min(globalStart + PAGE_SIZE, items.length)}</span> of <span className="text-text-secondary font-medium">{items.length}</span> emails
+        <span className="text-text-muted whitespace-nowrap">
+          Showing <span className="text-text-secondary font-semibold">{globalStart + 1}–{Math.min(globalStart + PAGE_SIZE, items.length)}</span> of <span className="text-text-secondary font-semibold">{items.length}</span> emails
         </span>
 
         {/* Centre: pages */}
@@ -236,21 +562,21 @@ export default function GmailSearchResultsCard({ query, messages, total }: Gmail
             <button
               onClick={() => setPage(p => Math.max(0, p - 1))}
               disabled={page === 0}
-              className="flex items-center gap-0.5 px-2 py-1 rounded-lg text-[10px] border border-border text-text-muted hover:text-text-primary hover:border-red-500/40 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+              className="flex items-center gap-0.5 px-2 py-1 rounded-lg border border-border text-text-muted hover:text-text-primary hover:border-red-500/40 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
             >
-              <ChevronLeft size={10} /> Prev
+              <ChevronLeft size={12} /> Prev
             </button>
 
             {pageChips().map((pg, idx, arr) => (
               <Fragment key={pg}>
                 {idx > 0 && arr[idx] - arr[idx - 1] > 1 && (
-                  <span className="text-[10px] text-text-muted px-1">…</span>
+                  <span className="text-text-muted px-1">…</span>
                 )}
                 <button
                   onClick={() => setPage(pg)}
-                  className={`min-w-[26px] h-6 rounded-lg text-[10px] border transition-colors ${
+                  className={`min-w-[26px] h-6 rounded-lg border transition-colors ${
                     pg === page
-                      ? 'bg-red-500/20 border-red-500/50 text-red-300 font-semibold'
+                      ? 'bg-red-500/20 border-red-500/50 text-red-300 font-bold'
                       : 'border-border text-text-muted hover:text-text-primary hover:border-red-500/40'
                   }`}
                 >
@@ -262,9 +588,9 @@ export default function GmailSearchResultsCard({ query, messages, total }: Gmail
             <button
               onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))}
               disabled={page >= totalPages - 1}
-              className="flex items-center gap-0.5 px-2 py-1 rounded-lg text-[10px] border border-border text-text-muted hover:text-text-primary hover:border-red-500/40 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+              className="flex items-center gap-0.5 px-2 py-1 rounded-lg border border-border text-text-muted hover:text-text-primary hover:border-red-500/40 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
             >
-              Next <ChevronRight size={10} />
+              Next <ChevronRight size={12} />
             </button>
           </div>
         )}
@@ -274,9 +600,9 @@ export default function GmailSearchResultsCard({ query, messages, total }: Gmail
           href={`https://mail.google.com/mail/u/0/#search/${encodeURIComponent(query)}`}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-1 text-[10px] text-red-400 hover:text-red-300 transition-colors whitespace-nowrap"
+          className="flex items-center gap-1 text-red-400 hover:text-red-300 font-semibold transition-colors whitespace-nowrap"
         >
-          View all in Gmail <ExternalLink size={9} />
+          View all in Gmail <ExternalLink size={10} />
         </a>
       </div>
     </div>

@@ -82,6 +82,14 @@ describe('detectGmailSendIntent', () => {
     })
   })
 
+  it('detects "Send a Gmail to" phrasing', () => {
+    expect(detectGmailSendIntent('Send a Gmail to ac4photos0308@gmail.com leave application for sick in 2 days')).toEqual({
+      to: 'ac4photos0308@gmail.com',
+      isIntent: true,
+      bodyText: 'leave application for sick in 2 days',
+    })
+  })
+
   it('does not misclassify search requests', () => {
     expect(detectGmailSendIntent('search mail from last week')).toEqual({
       to: null,

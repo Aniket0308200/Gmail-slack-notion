@@ -108,16 +108,94 @@ const SLACK_CATEGORIES = [
   },
 ]
 
+const GMAIL_CATEGORIES = [
+  {
+    id: 'send',
+    title: 'Send Mail',
+    prompts: [
+      'Send email to xyz123@gmail.com subject Project Completed body Hi Aniket, all tasks are done!',
+      'Compose mail to xyz123@gmail.com subject Testing Results body Hi Vivek, tests passed 100%.',
+    ],
+  },
+  {
+    id: 'multi',
+    title: 'Multiple Mail',
+    prompts: [
+      'Send email to xyz123@gmail.com: important updates',
+      'Compose email to xyz123@gmail.com: check the server log',
+    ],
+  },
+  {
+    id: 'search',
+    title: 'Search Mail',
+    prompts: [
+      'Search hello in email',
+      'search subject deployment done in email',
+      'search from:aniket in email',
+      'search payment failed in email',
+      'search "meeting today" in email',
+    ],
+  },
+  {
+    id: 'list',
+    title: 'List Mail',
+    prompts: [
+      'list all inbox in email',
+      'list starred in email',
+      'list pdf attachments in email',
+      'list social mails in email',
+      'list promotions in email',
+      'list drafts in email',
+      'list sent in email',
+      'list spam in email',
+    ],
+  },
+  {
+    id: 'delete',
+    title: 'Delete/Bin Mail',
+    prompts: [
+      'list all inbox in email (click Bin/Trash icon on any row to delete)',
+      'search trash in email',
+    ],
+  },
+  {
+    id: 'favorite',
+    title: 'Favorite/Star Mail',
+    prompts: [
+      'list all inbox in email (click Star icon on the left of any row to star)',
+      'list starred mails in email',
+    ],
+  },
+  {
+    id: 'reply',
+    title: 'Reply Mail',
+    prompts: [
+      'list all inbox in email (click Reply icon in Actions to type and send reply)',
+    ],
+  },
+  {
+    id: 'forward',
+    title: 'Forward Mail',
+    prompts: [
+      'list all inbox in email (click Forward icon in Actions to forward email)',
+    ],
+  },
+]
+
 export default function ConnectionPanel({ onStatusChange }: { onStatusChange?: (status: AuthStatus) => void }) {
   const [status, setStatus] = useState<AuthStatus | null>(null)
   const [loading, setLoading] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [fetching, setFetching] = useState(false)
   const [showSlackPrompts, setShowSlackPrompts] = useState(false)
+  const [showGmailPrompts, setShowGmailPrompts] = useState(false)
   const [openCategory, setOpenCategory] = useState<string | null>(null)
+  const [openGmailCategory, setOpenGmailCategory] = useState<string | null>(null)
 
   const handlePromptClick = (promptText: string) => {
-    window.dispatchEvent(new CustomEvent('select-prompt', { detail: promptText }))
+    // If the prompt contains guide text, extract the actual command before the parenthesis
+    const cleanPrompt = promptText.includes(' (') ? promptText.split(' (')[0] : promptText
+    window.dispatchEvent(new CustomEvent('select-prompt', { detail: cleanPrompt }))
   }
 
   const fetchStatus = useCallback(async () => {
@@ -291,6 +369,14 @@ export default function ConnectionPanel({ onStatusChange }: { onStatusChange?: (
                     Prompts
                   </button>
                 )}
+                {key === 'gmail' && connected && (
+                  <button
+                    onClick={() => setShowGmailPrompts(!showGmailPrompts)}
+                    className={`px-3 text-[11px] py-1.5 rounded border font-medium transition-all duration-200 flex-shrink-0 ${showGmailPrompts ? 'bg-accent-purple/10 border-accent-purple/40 text-accent-purple shadow-inner' : 'bg-bg-secondary border-border text-text-secondary hover:text-text-primary hover:border-accent-purple/30 shadow-sm'}`}
+                  >
+                    Prompts
+                  </button>
+                )}
               </div>
 
               {key === 'slack' && showSlackPrompts && (
@@ -302,6 +388,40 @@ export default function ConnectionPanel({ onStatusChange }: { onStatusChange?: (
                       <div key={cat.id} className="border border-border/60 rounded-md bg-bg-secondary overflow-hidden shadow-sm transition-all duration-150">
                         <button
                           onClick={() => setOpenCategory(isOpen ? null : cat.id)}
+                          className="w-full text-left px-2 py-1 text-[11px] font-semibold text-text-secondary hover:text-text-primary hover:bg-bg-tertiary flex justify-between items-center transition-colors"
+                        >
+                          <span>{cat.title}</span>
+                          <span className="text-[11px] text-white font-mono bg-bg-tertiary px-1 rounded">{isOpen ? '−' : '+'}</span>
+                        </button>
+                        {isOpen && (
+                          <div className="px-2 py-1 bg-bg-card border-t border-border/40 space-y-1">
+                            {cat.prompts.map((p, idx) => (
+                              <button
+                                key={idx}
+                                onClick={() => handlePromptClick(p)}
+                                className="w-full text-left text-[9px] text-text-secondary hover:text-white hover:bg-accent-purple/5 p-1 rounded-sm transition-all cursor-pointer font-mono border border-border/40 hover:border-accent-purple/20 leading-snug break-words bg-bg-secondary/40 shadow-sm"
+                                title="Click to fill into chat box"
+                              >
+                                {p}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+
+              {key === 'gmail' && showGmailPrompts && (
+                <div className="mt-1.5 border-t border-border pt-2 space-y-1 max-h-50 overflow-y-auto pr-1">
+                  <p className="text-[8.5px] text-text-muted font-bold uppercase tracking-wider mb-0.5">Gmail Prompt Guide</p>
+                  {GMAIL_CATEGORIES.map((cat) => {
+                    const isOpen = openGmailCategory === cat.id
+                    return (
+                      <div key={cat.id} className="border border-border/60 rounded-md bg-bg-secondary overflow-hidden shadow-sm transition-all duration-150">
+                        <button
+                          onClick={() => setOpenGmailCategory(isOpen ? null : cat.id)}
                           className="w-full text-left px-2 py-1 text-[11px] font-semibold text-text-secondary hover:text-text-primary hover:bg-bg-tertiary flex justify-between items-center transition-colors"
                         >
                           <span>{cat.title}</span>

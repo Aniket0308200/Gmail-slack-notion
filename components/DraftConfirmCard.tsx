@@ -26,10 +26,10 @@ interface DraftConfirmCardProps {
 
 const TONE_COLORS: Record<string, string> = {
   professional: 'bg-blue-500/20 text-blue-400 border-blue-500/30',
-  formal:       'bg-indigo-500/20 text-indigo-400 border-indigo-500/30',
-  casual:       'bg-green-500/20 text-green-400 border-green-500/30',
-  friendly:     'bg-yellow-500/20 text-yellow-400 border-yellow-500/30',
-  urgent:       'bg-red-500/20 text-red-400 border-red-500/30',
+  formal: 'bg-indigo-500/20 text-indigo-400 border-indigo-500/30',
+  casual: 'bg-green-500/20 text-green-400 border-green-500/30',
+  friendly: 'bg-yellow-500/20 text-yellow-400 border-yellow-500/30',
+  urgent: 'bg-red-500/20 text-red-400 border-red-500/30',
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -56,7 +56,7 @@ function renderMarkdownPreview(markdown: string): React.ReactNode {
   let i = 0
 
   while (i < lines.length) {
-    const raw  = lines[i]
+    const raw = lines[i]
     const line = raw.trim()
 
     // Table — collect all rows
@@ -164,7 +164,7 @@ function sectionBodyEqual(a: PageSection, b: PageSection): boolean {
 
 function DiffSections({ original, updated }: { original: string; updated: string }) {
   const origSections = parseSections(original)
-  const newSections  = parseSections(updated)
+  const newSections = parseSections(updated)
 
   // Match sections by heading, identify changed ones
   const allHeadings = [...new Set([
@@ -204,7 +204,7 @@ function DiffSections({ original, updated }: { original: string; updated: string
 
         // Changed — show before/after
         const origBody = o ? o.lines.slice(1).join('\n') : ''
-        const newBody  = n ? n.lines.slice(1).join('\n') : ''
+        const newBody = n ? n.lines.slice(1).join('\n') : ''
 
         return (
           <div key={heading} className="rounded-lg border border-amber-500/30 overflow-hidden">
@@ -256,7 +256,7 @@ function NotionEditDraftView({ draft, onEdit }: { draft: NotionEditDraft; onEdit
   const [editValue, setEditValue] = useState(draft.new_content)
 
   const origSections = parseSections(draft.original_content)
-  const newSections  = parseSections(draft.new_content)
+  const newSections = parseSections(draft.new_content)
   const changedCount = newSections.filter(n => {
     const o = origSections.find(s => s.heading === n.heading)
     return !o || !sectionBodyEqual(o, n)
@@ -265,11 +265,10 @@ function NotionEditDraftView({ draft, onEdit }: { draft: NotionEditDraft; onEdit
   const TAB_BTN = (id: typeof tab, label: string, icon: React.ReactNode, badge?: number) => (
     <button
       onClick={() => setTab(id)}
-      className={`flex items-center gap-1.5 px-3 py-1.5 text-[11px] rounded-lg border transition-colors ${
-        tab === id
+      className={`flex items-center gap-1.5 px-3 py-1.5 text-[11px] rounded-lg border transition-colors ${tab === id
           ? 'bg-accent-purple/20 border-accent-purple/40 text-accent-purple'
           : 'border-border text-text-muted hover:text-text-primary hover:border-border/80'
-      }`}
+        }`}
     >
       {icon} {label}
       {badge !== undefined && badge > 0 && (
@@ -290,7 +289,7 @@ function NotionEditDraftView({ draft, onEdit }: { draft: NotionEditDraft; onEdit
       <div className="flex gap-2">
         {TAB_BTN('preview', 'Preview', <Eye size={11} />)}
         {TAB_BTN('changes', 'Changes', <GitCompare size={11} />, changedCount)}
-        {TAB_BTN('edit',    'Edit',    <Pencil size={11} />)}
+        {TAB_BTN('edit', 'Edit', <Pencil size={11} />)}
       </div>
 
       {/* ── Preview tab ── */}
@@ -431,15 +430,15 @@ function SlackDraftView({ draft, onEdit }: { draft: SlackDraft; onEdit: (v: stri
 export default function DraftConfirmCard({ draft, draftId, onConfirm, onReject }: DraftConfirmCardProps) {
   // Pre-fill editedContent from draft so Confirm always sends correct content
   const initialContent =
-    draft.kind === 'gmail'       ? draft.body :
-    draft.kind === 'slack'       ? draft.text :
-    draft.kind === 'notion_edit' ? draft.new_content : ''
+    draft.kind === 'gmail' ? draft.body :
+      draft.kind === 'slack' ? draft.text :
+        draft.kind === 'notion_edit' ? draft.new_content : ''
   const [editedContent, setEditedContent] = useState<string>(initialContent)
-  const [confirming, setConfirming]         = useState(false)
-  const [rejected, setRejected]             = useState(false)
-  const [confirmed, setConfirmed]           = useState(false)
-  const [confirmResult, setConfirmResult]   = useState<ConfirmResult | null>(null)
-  const [confirmError, setConfirmError]     = useState<string | null>(null)
+  const [confirming, setConfirming] = useState(false)
+  const [rejected, setRejected] = useState(false)
+  const [confirmed, setConfirmed] = useState(false)
+  const [confirmResult, setConfirmResult] = useState<ConfirmResult | null>(null)
+  const [confirmError, setConfirmError] = useState<string | null>(null)
 
   const tone = 'tone' in draft ? draft.tone : undefined
 
@@ -447,10 +446,12 @@ export default function DraftConfirmCard({ draft, draftId, onConfirm, onReject }
     (draft.is_dm || draft.channel.startsWith('U') || draft.channel.startsWith('W'))
 
   const headerMeta = {
-    gmail:       { label: 'Email Draft',        Icon: Mail,          color: 'text-red-400',    border: 'border-red-500/20',    bg: 'bg-red-500/10' },
-    slack:       { label: slackIsDM ? `DM Draft — ${draft.kind === 'slack' ? (draft.display_name ?? 'User') : ''}` : 'Slack Draft',
-                   Icon: MessageSquare, color: 'text-purple-400', border: 'border-purple-500/20', bg: 'bg-purple-500/10' },
-    notion_edit: { label: 'Notion Edit Preview', Icon: FileText,      color: 'text-blue-400',   border: 'border-blue-500/20',   bg: 'bg-blue-500/10' },
+    gmail: { label: 'Email Draft', Icon: Mail, color: 'text-red-400', border: 'border-red-500/20', bg: 'bg-red-500/10' },
+    slack: {
+      label: slackIsDM ? `DM Draft — ${draft.kind === 'slack' ? (draft.display_name ?? 'User') : ''}` : 'Slack Draft',
+      Icon: MessageSquare, color: 'text-purple-400', border: 'border-purple-500/20', bg: 'bg-purple-500/10'
+    },
+    notion_edit: { label: 'Notion Edit Preview', Icon: FileText, color: 'text-blue-400', border: 'border-blue-500/20', bg: 'bg-blue-500/10' },
   }[draft.kind]
 
   async function handleConfirm() {
@@ -477,14 +478,14 @@ export default function DraftConfirmCard({ draft, draftId, onConfirm, onReject }
     const label = draft.kind === 'gmail'
       ? 'Email sent successfully'
       : draft.kind === 'slack'
-      ? isMultiSlack
-        ? `Sent to ${draft.recipients!.length} recipient(s)`
-        : 'Slack message posted'
-      : 'Notion page updated'
+        ? isMultiSlack
+          ? `Sent to ${draft.recipients!.length} recipient(s)`
+          : 'Slack message posted'
+        : 'Notion page updated'
 
     // Show per-recipient delivery if multi-send result
-    const deliveredList = (confirmResult as Record<string,unknown> | null)?.delivered as string[] | undefined
-    const failedList    = (confirmResult as Record<string,unknown> | null)?.failed    as string[] | undefined
+    const deliveredList = (confirmResult as Record<string, unknown> | null)?.delivered as string[] | undefined
+    const failedList = (confirmResult as Record<string, unknown> | null)?.failed as string[] | undefined
 
     return (
       <div className="bg-green-500/10 border border-green-500/30 rounded-xl px-4 py-3 space-y-2">
@@ -514,8 +515,8 @@ export default function DraftConfirmCard({ draft, draftId, onConfirm, onReject }
             rel="noopener noreferrer"
             className="flex items-center gap-2 text-[12px] bg-green-500/10 hover:bg-green-500/20 border border-green-500/30 rounded-lg px-3 py-2 text-green-300 hover:text-green-200 transition-colors w-fit"
           >
-            {draft.kind === 'gmail'       && <Mail size={12} />}
-            {draft.kind === 'slack'       && <MessageSquare size={12} />}
+            {draft.kind === 'gmail' && <Mail size={12} />}
+            {draft.kind === 'slack' && <MessageSquare size={12} />}
             {draft.kind === 'notion_edit' && <FileText size={12} />}
             {confirmResult.link_label ?? 'Open'}
             <ExternalLink size={10} className="opacity-70" />
