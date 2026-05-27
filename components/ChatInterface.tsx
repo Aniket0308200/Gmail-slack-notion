@@ -204,6 +204,10 @@ export default function ChatInterface({ conversationId, onConversationCreated }:
               <MessageBubble
                 key={i}
                 message={msg}
+                onEditMessage={(text) => {
+                  setInput(text)
+                  inputRef.current?.focus()
+                }}
                 onEditPage={(instruction, _pageId, pageTitle) => {
                   if (instruction.startsWith('open-page:')) {
                     // User clicked a page in the pages list — open it

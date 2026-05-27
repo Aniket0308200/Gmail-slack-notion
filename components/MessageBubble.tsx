@@ -1,6 +1,6 @@
 'use client'
 
-import { Mail, MessageSquare, FileText, ExternalLink, Link2, type LucideIcon } from 'lucide-react'
+import { Mail, MessageSquare, FileText, ExternalLink, Link2, Copy, Pencil, type LucideIcon } from 'lucide-react'
 import ToolResultCard from './ToolResultCard'
 import NotionPageViewer from './NotionPageViewer'
 import DraftConfirmCard from './DraftConfirmCard'
@@ -262,9 +262,10 @@ function formatContent(text: string) {
 interface MessageBubbleProps {
   message: Message
   onEditPage?: (instruction: string, pageId: string, pageTitle: string) => void
+  onEditMessage?: (text: string) => void
 }
 
-export default function MessageBubble({ message, onEditPage }: MessageBubbleProps) {
+export default function MessageBubble({ message, onEditPage, onEditMessage }: MessageBubbleProps) {
   const isUser = message.role === 'user'
 
   if (isUser) {
@@ -272,10 +273,26 @@ export default function MessageBubble({ message, onEditPage }: MessageBubbleProp
       <div className="flex justify-end mb-4">
         <div className="max-w-[75%]">
           <div className="bg-accent-purple text-white rounded-2xl rounded-tr-sm px-4 py-3 text-sm leading-relaxed">
-            {message.content}
+            <div>{message.content}</div>
+            <div className="flex items-center gap-1.5 mt-2 pt-1 border-t border-white/20 text-white/70 opacity-80 hover:opacity-100 transition-opacity">
+              <button
+                onClick={() => navigator.clipboard.writeText(message.content)}
+                className="flex items-center gap-1 text-[10px] hover:text-white px-1.5 py-0.5 rounded hover:bg-white/10 transition-colors"
+                title="Copy message"
+              >
+                <Copy size={11} /> Copy
+              </button>
+              <button
+                onClick={() => onEditMessage?.(message.content)}
+                className="flex items-center gap-1 text-[10px] hover:text-white px-1.5 py-0.5 rounded hover:bg-white/10 transition-colors"
+                title="Edit message"
+              >
+                <Pencil size={11} /> Edit
+              </button>
+            </div>
           </div>
           {message.timestamp && (
-            <p className="text-[10px] text-text-muted mt-1 text-right">
+            <p className="text-[10px] text-text-muted mt-1 text-right select-none">
               {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
             </p>
           )}
@@ -321,12 +338,29 @@ export default function MessageBubble({ message, onEditPage }: MessageBubbleProp
 
         {/* Regular text + action links */}
         {message.content && (
-          <div className="bg-bg-card text-text-primary rounded-2xl rounded-tl-sm px-4 py-3 text-sm leading-relaxed">
+          <div className="bg-bg-card text-text-primary rounded-2xl rounded-tl-sm px-4 py-3 text-sm leading-relaxed relative group">
             {formatContent(message.content)}
             {/* Action links bar — shows clickable links for every tool result */}
             {message.tool_calls && message.tool_calls.length > 0 && (
               <ActionLinksBar toolCalls={message.tool_calls} />
             )}
+            {/* Copy and Edit actions */}
+            <div className="flex items-center gap-1.5 mt-2 pt-1 border-t border-border/20 text-text-muted opacity-65 hover:opacity-100 transition-opacity">
+              <button
+                onClick={() => navigator.clipboard.writeText(message.content)}
+                className="flex items-center gap-1 text-[10px] hover:text-text-primary px-1.5 py-0.5 rounded hover:bg-bg-tertiary transition-colors"
+                title="Copy message"
+              >
+                <Copy size={11} /> Copy
+              </button>
+              <button
+                onClick={() => onEditMessage?.(message.content)}
+                className="flex items-center gap-1 text-[10px] hover:text-text-primary px-1.5 py-0.5 rounded hover:bg-bg-tertiary transition-colors"
+                title="Edit message"
+              >
+                <Pencil size={11} /> Edit
+              </button>
+            </div>
           </div>
         )}
 
